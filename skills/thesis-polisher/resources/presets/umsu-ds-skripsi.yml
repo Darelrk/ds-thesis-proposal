@@ -1,0 +1,22 @@
+# Preset: Program Studi Sains Data FIKTI UMSU (Template-Proposal.docx)
+preset_id: "umsu-ds-skripsi"
+name: "UMSU Program Studi Sains Data (Proposal & Skripsi)"
+description: "Format resmi Proposal & Skripsi Prodi Sains Data UMSU: A4, Times New Roman 12pt, 2.0 spasi, margin 3-3-4-3 cm, APA 7."
+
+margin_top: 3cm
+margin_bottom: 3cm
+margin_left: 4cm
+margin_right: 3cm
+
+font_family: "Times New Roman"
+font_size: 12pt
+line_spacing: 1.0em
+first_line_indent: 1.25cm
+
+heading_chapter_prefix: "BAB "
+heading_chapter_num_format: "roman"
+heading_sub_dot: false
+heading_subsub_dot: false
+
+cover_show_lecturer: false
+cover_logo_width: 4cm
