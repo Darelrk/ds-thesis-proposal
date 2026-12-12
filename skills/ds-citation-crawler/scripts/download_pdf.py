@@ -16,6 +16,8 @@ import re
 import shutil
 import subprocess
 import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Iterable, Optional
 from urllib.parse import urljoin, urlparse
@@ -25,6 +27,9 @@ import requests
 USER_AGENT = "ds-citation-crawler/1.1 (academic-oa-pdf-fetcher)"
 TIMEOUT = 25
 MIN_PDF_BYTES = 10_240
+RETRY_ATTEMPTS = 3
+RETRY_BACKOFF = (1, 2, 4)
+RETRYABLE_STATUS = {429}
 SAFE_NAME_RE = re.compile(r"[^0-9A-Za-z._-]+")
 BIB_ENTRY_RE = re.compile(r"@\w+\s*\{\s*([^,\s]+)\s*,(.+?)\n\s*\}", re.S)
 DOI_FIELD_RE = re.compile(r"\bdoi\s*=\s*[\{\"]([^\}\"]+)[\}\"]", re.I)
@@ -68,10 +73,44 @@ def extract_arxiv_id(text: str) -> Optional[str]:
     return m.group(1) if m else None
 
 
+def get_with_retry(
+    session: requests.Session,
+    url: str,
+    params: Optional[dict] = None,
+    allow_redirects: bool = True,
+) -> requests.Response:
+    """GET a URL, retrying transient failures only.
+
+    Retries 429, 5xx, timeouts, and connection errors up to RETRY_ATTEMPTS
+    times with 1s/2s/4s backoff. Client errors such as 403/404 are returned
+    immediately and never retried.
+    """
+    last_exc: Optional[Exception] = None
+    last_resp: Optional[requests.Response] = None
+    for attempt in range(RETRY_ATTEMPTS):
+        if attempt:
+            time.sleep(RETRY_BACKOFF[min(attempt - 1, len(RETRY_BACKOFF) - 1)])
+        try:
+            resp = session.get(url, params=params, timeout=TIMEOUT, allow_redirects=allow_redirects)
+        except (requests.Timeout, requests.ConnectionError) as exc:
+            last_exc = exc
+            continue
+        if resp.status_code in RETRYABLE_STATUS or 500 <= resp.status_code < 600:
+            last_resp = resp
+            last_exc = None
+            continue
+        return resp
+    if last_resp is not None:
+        return last_resp
+    if last_exc is not None:
+        raise last_exc
+    raise RuntimeError(f"GET {url} failed without a response")
+
+
 def fetch_json(session: requests.Session, url: str, params: Optional[dict] = None) -> Optional[dict]:
     """Perform a polite GET request returning parsed JSON or None on failure."""
     try:
-        resp = session.get(url, params=params, timeout=TIMEOUT)
+        resp = get_with_retry(session, url, params=params)
         if resp.status_code == 200:
             return resp.json()
     except Exception:
@@ -83,7 +122,7 @@ def extract_html_pdf_links(session: requests.Session, page_url: str) -> list[str
     """Extract citation_pdf_url or OJS article/download links from a landing page."""
     found: list[str] = []
     try:
-        resp = session.get(page_url, timeout=TIMEOUT, allow_redirects=True)
+        resp = get_with_retry(session, page_url, allow_redirects=True)
         if resp.status_code != 200:
             return found
         ctype = (resp.headers.get("content-type") or "").lower()
@@ -101,78 +140,132 @@ def extract_html_pdf_links(session: requests.Session, page_url: str) -> list[str
     return found
 
 
+def merge_candidates(
+    unpaywall: Optional[dict],
+    openalex: Optional[dict],
+    semantic_scholar: Optional[dict],
+    crossref: Optional[dict],
+) -> list[dict[str, str]]:
+    """Merge OA candidates in priority order, de-duplicated by URL.
+
+    Each candidate is ``{'url', 'license', 'source'}``. The license is carried
+    so a manifest can record what the download was permitted under.
+    """
+    merged: list[dict[str, str]] = []
+    seen: set[str] = set()
+
+    def add(url: Optional[str], license_: str, source: str) -> None:
+        if not url or not url.startswith("http") or url in seen:
+            return
+        seen.add(url)
+        merged.append({"url": url, "license": license_ or "", "source": source})
+
+    if unpaywall:
+        best = unpaywall.get("best_oa_location") or {}
+        add(best.get("url_for_pdf"), best.get("license", ""), "unpaywall")
+        for location in unpaywall.get("oa_locations") or []:
+            add(location.get("url_for_pdf"), location.get("license", ""), "unpaywall")
+
+    if openalex:
+        best = openalex.get("best_oa_location") or {}
+        add(best.get("pdf_url"), best.get("license", ""), "openalex")
+        for location in openalex.get("locations") or []:
+            add(location.get("pdf_url"), location.get("license", ""), "openalex")
+
+    if semantic_scholar:
+        add((semantic_scholar.get("openAccessPdf") or {}).get("url"), "", "semantic_scholar")
+
+    if crossref:
+        for link in (crossref.get("message") or {}).get("link") or []:
+            if "pdf" in (link.get("content-type") or "").lower():
+                add(link.get("URL"), "", "crossref")
+
+    return merged
+
+
 def discover_oa_candidates(
     session: requests.Session,
     doi: Optional[str],
     url: Optional[str],
     email: Optional[str],
-) -> list[str]:
-    """Collect candidate OA PDF URLs in priority order without bypassing paywalls."""
-    candidates: list[str] = []
+) -> tuple[list[dict[str, str]], dict[str, str]]:
+    """Collect candidate OA PDF URLs and metadata without bypassing paywalls.
 
-    for source in (doi or "", url or ""):
-        arxiv_id = extract_arxiv_id(source)
-        if arxiv_id:
-            candidates.append(f"https://arxiv.org/pdf/{arxiv_id}.pdf")
+    Returns ``(candidates, metadata)`` where candidates merge Unpaywall,
+    OpenAlex, Semantic Scholar, and Crossref, followed by arXiv/landing-page
+    discoveries. Metadata carries the best known ``license`` and ``oa_status``.
+    """
+    unpaywall: Optional[dict] = None
+    openalex: Optional[dict] = None
+    semantic_scholar: Optional[dict] = None
+    crossref: Optional[dict] = None
 
     if doi:
         clean_doi = normalize_doi(doi)
         if email:
-            up = fetch_json(session, f"https://api.unpaywall.org/v2/{clean_doi}", {"email": email})
-            if up:
-                best = up.get("best_oa_location") or {}
-                if best.get("url_for_pdf"):
-                    candidates.append(best["url_for_pdf"])
-                for loc in up.get("oa_locations") or []:
-                    if loc.get("url_for_pdf"):
-                        candidates.append(loc["url_for_pdf"])
-
-        oa = fetch_json(session, f"https://api.openalex.org/works/https://doi.org/{clean_doi}")
-        if oa:
-            best = oa.get("best_oa_location") or {}
-            if best.get("pdf_url"):
-                candidates.append(best["pdf_url"])
-            for loc in oa.get("locations") or []:
-                if loc.get("pdf_url"):
-                    candidates.append(loc["pdf_url"])
-
-        s2 = fetch_json(
+            unpaywall = fetch_json(session, f"https://api.unpaywall.org/v2/{clean_doi}", {"email": email})
+        openalex = fetch_json(session, f"https://api.openalex.org/works/https://doi.org/{clean_doi}")
+        semantic_scholar = fetch_json(
             session,
             f"https://api.semanticscholar.org/graph/v1/paper/DOI:{clean_doi}",
-            {"fields": "openAccessPdf"},
+            {"fields": "openAccessPdf,externalIds,isOpenAccess"},
         )
-        if s2 and (s2.get("openAccessPdf") or {}).get("url"):
-            candidates.append(s2["openAccessPdf"]["url"])
-
-        cr = fetch_json(session, f"https://api.crossref.org/works/{clean_doi}")
-        if cr:
-            msg = cr.get("message") or {}
-            for link in msg.get("link") or []:
-                if "pdf" in (link.get("content-type") or "").lower() and link.get("URL"):
-                    candidates.append(link["URL"])
-            if not url and msg.get("URL"):
+        crossref = fetch_json(session, f"https://api.crossref.org/works/{clean_doi}")
+        if not url and crossref:
+            msg = crossref.get("message") or {}
+            if msg.get("URL"):
                 url = msg["URL"]
+
+    candidates = merge_candidates(unpaywall, openalex, semantic_scholar, crossref)
+
+    up_best = (unpaywall or {}).get("best_oa_location") or {}
+    oa_best = (openalex or {}).get("best_oa_location") or {}
+    metadata = {
+        "license": up_best.get("license") or oa_best.get("license") or "",
+        "oa_status": (unpaywall or {}).get("oa_status") or "",
+    }
+
+    extra: list[str] = []
+    for source in (doi or "", url or ""):
+        arxiv_id = extract_arxiv_id(source)
+        if arxiv_id:
+            extra.append(f"https://arxiv.org/pdf/{arxiv_id}.pdf")
+
+    # Probe every OA location the aggregators report, including landing pages
+    # whose PDF link is not exposed in the API payload.
+    for record in (unpaywall, openalex):
+        if not record:
+            continue
+        oa_url = (record.get("open_access") or {}).get("oa_url")
+        if oa_url:
+            extra.append(oa_url)
+        locations = [record.get("best_oa_location") or {}]
+        locations.extend(record.get("oa_locations") or record.get("locations") or [])
+        for location in locations:
+            landing_url = location.get("landing_page_url") or location.get("url_for_landing_page")
+            if landing_url:
+                extra.append(landing_url)
 
     landing = url or (f"https://doi.org/{normalize_doi(doi)}" if doi else None)
     if landing:
         if landing.lower().endswith(".pdf"):
-            candidates.append(landing)
+            extra.append(landing)
         else:
-            candidates.extend(extract_html_pdf_links(session, landing))
+            extra.extend(extract_html_pdf_links(session, landing))
 
-    seen: set[str] = set()
-    unique: list[str] = []
-    for c in candidates:
-        if c and c not in seen:
-            seen.add(c)
-            unique.append(c)
-    return unique
+    seen = {candidate["url"] for candidate in candidates}
+    for extra_url in extra:
+        if extra_url and extra_url not in seen:
+            seen.add(extra_url)
+            candidates.append({"url": extra_url, "license": "", "source": "landing"})
+
+    return candidates, metadata
 
 
 def try_download_pdf(session: requests.Session, pdf_url: str, target_path: Path) -> bool:
     """Download URL and validate %PDF header and minimum file size."""
     try:
-        resp = session.get(pdf_url, timeout=TIMEOUT, allow_redirects=True)
+        resp = get_with_retry(session, pdf_url, allow_redirects=True)
         if resp.status_code != 200:
             return False
         data = resp.content
@@ -383,69 +476,120 @@ def parse_bib_targets(bib_path: Path) -> list[dict[str, Optional[str]]]:
     return items
 
 
+def _build_session() -> requests.Session:
+    """Create a polite HTTP session with crawler headers."""
+    session = requests.Session()
+    session.headers.update({"User-Agent": USER_AGENT, "Accept": "application/pdf,text/html,application/json"})
+    return session
+
+
+def _process_target(
+    session: requests.Session,
+    idx: int,
+    item: dict[str, Optional[str]],
+    output_dir: Path,
+    extracted_dir: Path,
+    email: Optional[str],
+    overwrite: bool,
+    extract_md: bool,
+) -> dict:
+    """Resolve and download one target, returning its result record."""
+    doi = item.get("doi")
+    url = item.get("url")
+    label = item.get("label") or (normalize_doi(doi) if doi else None) or urlparse(url or "").path or f"paper_{idx}"
+    stem = safe_stem(label)
+    out_path = output_dir / f"{stem}.pdf"
+    md_path = extracted_dir / f"{stem}.md"
+
+    status = "downloaded"
+    downloaded_from = None
+    metadata: dict[str, str] = {"license": "", "oa_status": ""}
+
+    if out_path.exists() and not overwrite and out_path.read_bytes()[:4] == b"%PDF":
+        status = "already_exists"
+    else:
+        candidates, metadata = discover_oa_candidates(session, doi, url, email)
+        for candidate in candidates:
+            if try_download_pdf(session, candidate["url"], out_path):
+                downloaded_from = candidate["url"]
+                break
+        if not downloaded_from:
+            return {
+                "label": label,
+                "doi": doi,
+                "status": "oa_not_found_or_paywalled",
+                "candidates_checked": len(candidates),
+                "license": metadata["license"],
+                "oa_status": metadata["oa_status"],
+                "provenance_tag": "[ABSTRACT-ONLY]",
+            }
+
+    record: dict = {
+        "label": label,
+        "doi": doi,
+        "status": status,
+        "pdf_path": str(out_path),
+        "license": metadata["license"],
+        "oa_status": metadata["oa_status"],
+        "provenance_tag": "[FULL-TEXT]",
+    }
+    if downloaded_from:
+        record["source_url"] = downloaded_from
+
+    if extract_md:
+        try:
+            stats = extract_pdf_to_markdown(
+                out_path, md_path, label, doi, downloaded_from
+            )
+            record["extracted_md"] = str(md_path)
+            record.update(stats)
+        except Exception as exc:
+            record["extract_error"] = str(exc)
+
+    return record
+
+
 def process_targets(
     targets: Iterable[dict[str, Optional[str]]],
     output_dir: Path,
     email: Optional[str],
     overwrite: bool,
     extract_md: bool,
+    parallel: int = 1,
 ) -> list[dict]:
     """Retrieve OA PDFs and optionally extract full text to Markdown (.md)."""
-    session = requests.Session()
-    session.headers.update({"User-Agent": USER_AGENT, "Accept": "application/pdf,text/html,application/json"})
+    target_list = list(targets)
     extracted_dir = output_dir / "extracted"
-    results: list[dict] = []
 
-    for idx, item in enumerate(targets, 1):
-        doi = item.get("doi")
-        url = item.get("url")
-        label = item.get("label") or (normalize_doi(doi) if doi else None) or urlparse(url or "").path or f"paper_{idx}"
-        stem = safe_stem(label)
-        out_path = output_dir / f"{stem}.pdf"
-        md_path = extracted_dir / f"{stem}.md"
+    if parallel > 1:
+        def _run(pair: tuple[int, dict[str, Optional[str]]]) -> dict:
+            idx, item = pair
+            return _process_target(
+                _build_session(), idx, item, output_dir, extracted_dir, email, overwrite, extract_md
+            )
 
-        status = "downloaded"
-        downloaded_from = None
-        if out_path.exists() and not overwrite and out_path.read_bytes()[:4] == b"%PDF":
-            status = "already_exists"
-        else:
-            candidates = discover_oa_candidates(session, doi, url, email)
-            for cand in candidates:
-                if try_download_pdf(session, cand, out_path):
-                    downloaded_from = cand
-                    break
-            if not downloaded_from:
-                results.append({
-                    "label": label,
-                    "doi": doi,
-                    "status": "oa_not_found_or_paywalled",
-                    "candidates_checked": len(candidates),
-                    "provenance_tag": "[ABSTRACT-ONLY]",
-                })
-                continue
+        with ThreadPoolExecutor(max_workers=parallel) as executor:
+            return list(executor.map(_run, enumerate(target_list, 1)))
 
-        record: dict = {
-            "label": label,
-            "doi": doi,
-            "status": status,
-            "pdf_path": str(out_path),
-            "provenance_tag": "[FULL-TEXT]",
-        }
-        if downloaded_from:
-            record["source_url"] = downloaded_from
+    session = _build_session()
+    return [
+        _process_target(session, idx, item, output_dir, extracted_dir, email, overwrite, extract_md)
+        for idx, item in enumerate(target_list, 1)
+    ]
 
-        if extract_md:
-            try:
-                stats = extract_pdf_to_markdown(
-                    out_path, md_path, label, doi, downloaded_from
-                )
-                record["extracted_md"] = str(md_path)
-                record.update(stats)
-            except Exception as exc:
-                record["extract_error"] = str(exc)
 
-        results.append(record)
-    return results
+def parse_doi_file(doi_file: Path) -> list[dict[str, Optional[str]]]:
+    """Read one DOI per line; ignore blanks/comments and tab-separated extras."""
+    items: list[dict[str, Optional[str]]] = []
+    for line in doi_file.read_text(encoding="utf-8", errors="ignore").splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        doi_value = stripped.split("\t", 1)[0].strip()
+        if not doi_value:
+            continue
+        items.append({"label": normalize_doi(doi_value), "doi": doi_value, "url": None})
+    return items
 
 
 def main() -> None:
@@ -453,24 +597,35 @@ def main() -> None:
     parser.add_argument("--doi", action="append", default=[], help="DOI to fetch (repeatable)")
     parser.add_argument("--url", action="append", default=[], help="Direct paper/OJS/arXiv URL to fetch (repeatable)")
     parser.add_argument("--bib", type=Path, help="BibTeX file containing entries with doi/url fields")
+    parser.add_argument("--doi-file", type=Path, help="Text file with one DOI per line (blank and # lines ignored)")
     parser.add_argument("-o", "--output-dir", type=Path, default=Path("literature_pdfs"), help="Output directory for PDFs")
     parser.add_argument("--email", default=os.environ.get("UNPAYWALL_EMAIL"), help="Email for Unpaywall API")
     parser.add_argument("--overwrite", action="store_true", help="Re-download existing PDFs")
     parser.add_argument("--no-extract", action="store_true", help="Skip extracting PDFs to extracted/*.md")
+    parser.add_argument("--parallel", type=int, default=1, help="Process this many targets concurrently (default: 1)")
     args = parser.parse_args()
 
     targets: list[dict[str, Optional[str]]] = []
     for d in args.doi:
         targets.append({"label": normalize_doi(d), "doi": d, "url": None})
+    if args.doi_file:
+        targets.extend(parse_doi_file(args.doi_file))
     for u in args.url:
         targets.append({"label": None, "doi": None, "url": u})
     if args.bib:
         targets.extend(parse_bib_targets(args.bib))
 
     if not targets:
-        parser.error("Provide at least one --doi, --url, or --bib")
+        parser.error("Provide at least one --doi, --doi-file, --url, or --bib")
 
-    report = process_targets(targets, args.output_dir, args.email, args.overwrite, extract_md=not args.no_extract)
+    report = process_targets(
+        targets,
+        args.output_dir,
+        args.email,
+        args.overwrite,
+        extract_md=not args.no_extract,
+        parallel=max(1, args.parallel),
+    )
     print(json.dumps(report, indent=2, ensure_ascii=False))
 
 
