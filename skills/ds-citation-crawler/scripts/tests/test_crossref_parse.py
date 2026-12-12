@@ -2,8 +2,6 @@ import json
 import sys
 from pathlib import Path
 
-import pytest
-
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "skills" / "citation-management" / "scripts"))
 
@@ -32,6 +30,12 @@ def test_parse_returns_normalised_records():
 
 def test_parse_skips_items_without_title_or_doi():
     items = [{"title": [""], "DOI": "10.1/x"}, {"title": ["Kept"], "DOI": "10.1/keep"}]
+    records = parse_crossref_response(items)
+    assert [r["doi"] for r in records] == ["10.1/keep"]
+
+
+def test_parse_skips_item_with_missing_doi():
+    items = [{"title": ["No DOI here"]}, {"title": ["Kept"], "DOI": "10.1/keep"}]
     records = parse_crossref_response(items)
     assert [r["doi"] for r in records] == ["10.1/keep"]
 
