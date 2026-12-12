@@ -1,4 +1,5 @@
 import csv
+import json
 import sys
 from pathlib import Path
 
@@ -75,3 +76,39 @@ def test_csv_header_matches_spec(tmp_path):
         "is_open_access", "license", "oa_status", "provenance_tag", "pdf_path",
         "md_path", "pages", "source",
     ]
+
+
+def test_download_report_fills_licence_and_oa_status(tmp_path):
+    bib = tmp_path / "references.bib"
+    bib.write_text(BIB, encoding="utf-8")
+    (tmp_path / "_download_report.json").write_text(
+        json.dumps(
+            [
+                {
+                    "stem": "10.3390_app13106275",
+                    "doi": "10.3390/app13106275",
+                    "license": "cc-by",
+                    "oa_status": "gold",
+                    "source_url": "https://www.mdpi.com/2076-3417/13/21/12075/pdf",
+                    "pages": 16,
+                    "status": "downloaded",
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+    rows = build_rows(bib, tmp_path)
+    kim = next(row for row in rows if row["citekey"] == "Kim2023student")
+    assert kim["license"] == "cc-by"
+    assert kim["oa_status"] == "gold"
+    assert kim["pages"] == "16"
+    assert kim["source"].endswith("pdf")
+
+
+def test_malformed_download_report_is_ignored(tmp_path):
+    bib = tmp_path / "references.bib"
+    bib.write_text(BIB, encoding="utf-8")
+    (tmp_path / "_download_report.json").write_text("{not json", encoding="utf-8")
+    rows = build_rows(bib, tmp_path)
+    assert rows  # still builds; a corrupt report must not abort the manifest
+    assert all(row["license"] == "" for row in rows)

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import json
 import sys
 from pathlib import Path
 
@@ -74,15 +75,39 @@ def _artifact_paths(
     return None, None
 
 
+def _load_download_report(pdf_dir: Path) -> dict[str, dict]:
+    """Index ``_download_report.json`` by DOI and by filename stem.
+
+    ``download_pdf.py`` records the licence it downloaded under; reading it
+    here is what makes the ``license``/``oa_status`` columns real instead of
+    permanently blank. A missing or malformed report is not an error.
+    """
+    report_path = Path(pdf_dir) / "_download_report.json"
+    if not report_path.exists():
+        return {}
+    try:
+        entries = json.loads(report_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    index: dict[str, dict] = {}
+    for entry in entries if isinstance(entries, list) else []:
+        for key in (entry.get("doi", ""), entry.get("stem", "")):
+            if key:
+                index.setdefault(str(key).lower(), entry)
+    return index
+
+
 def build_rows(bib_path: Path, pdf_dir: Path) -> list[dict[str, str]]:
     """Return manifest rows sorted newest-first, then by citekey."""
     rows: list[dict[str, str]] = []
+    download_report = _load_download_report(Path(pdf_dir))
 
     for entry in parse_bibtex_file(str(bib_path)):
         fields = entry["fields"]
         citekey = entry["key"]
         doi = fields.get("doi", "")
         pdf_path, md_path = _artifact_paths(Path(pdf_dir), doi, citekey)
+        downloaded = download_report.get(doi.lower()) or download_report.get(citekey.lower()) or {}
 
         rows.append({
             "citekey": citekey,
@@ -93,13 +118,13 @@ def build_rows(bib_path: Path, pdf_dir: Path) -> list[dict[str, str]]:
             "year": fields.get("year", ""),
             "citations": str(fields.get("citations", "")),
             "is_open_access": str(fields.get("is_open_access", "")),
-            "license": fields.get("license", ""),
-            "oa_status": fields.get("oa_status", ""),
+            "license": fields.get("license") or downloaded.get("license", ""),
+            "oa_status": fields.get("oa_status") or downloaded.get("oa_status", ""),
             "provenance_tag": provenance_for(md_path),
             "pdf_path": str(pdf_path) if pdf_path else "",
             "md_path": str(md_path) if md_path else "",
-            "pages": fields.get("pages", ""),
-            "source": fields.get("source", ""),
+            "pages": fields.get("pages", "") or str(downloaded.get("pages", "")),
+            "source": fields.get("source", "") or downloaded.get("source_url", ""),
         })
 
     rows.sort(

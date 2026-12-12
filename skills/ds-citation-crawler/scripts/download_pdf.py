@@ -32,6 +32,7 @@ RETRY_ATTEMPTS = 3
 # fourth attempt, so it is not listed.
 RETRY_BACKOFF = (1, 2)
 RETRYABLE_STATUS = {429}
+REPORT_FILENAME = "_download_report.json"
 SAFE_NAME_RE = re.compile(r"[^0-9A-Za-z._-]+")
 BIB_ENTRY_RE = re.compile(r"@\w+\s*\{\s*([^,\s]+)\s*,(.+?)\n\s*\}", re.S)
 DOI_FIELD_RE = re.compile(r"\bdoi\s*=\s*[\{\"]([^\}\"]+)[\}\"]", re.I)
@@ -599,13 +600,37 @@ def process_targets(
             )
 
         with ThreadPoolExecutor(max_workers=parallel) as executor:
-            return list(executor.map(_run, enumerate(target_list, 1)))
+            results = list(executor.map(_run, enumerate(target_list, 1)))
+    else:
+        session = _build_session()
+        results = [
+            _process_target(session, idx, item, output_dir, extracted_dir, email, overwrite, extract_md)
+            for idx, item in enumerate(target_list, 1)
+        ]
 
-    session = _build_session()
-    return [
-        _process_target(session, idx, item, output_dir, extracted_dir, email, overwrite, extract_md)
-        for idx, item in enumerate(target_list, 1)
+    write_download_report(results, output_dir)
+    return results
+
+
+def write_download_report(records: list[dict], output_dir: Path) -> Path:
+    """Persist per-target download metadata next to the PDFs.
+
+    The manifest builder reads this so licence and OA status reach ``Tabel
+    2.1``; without it those columns could only ever be filled by hand.
+    """
+    output_dir.mkdir(parents=True, exist_ok=True)
+    path = output_dir / REPORT_FILENAME
+    entries = [
+        {
+            "stem": safe_stem(record.get("label", "")),
+            "doi": (record.get("doi") or "").lower(),
+            **record,
+        }
+        for record in records
+        if record.get("label")
     ]
+    path.write_text(json.dumps(entries, indent=2, ensure_ascii=False), encoding="utf-8")
+    return path
 
 
 def parse_doi_file(doi_file: Path) -> list[dict[str, Optional[str]]]:
