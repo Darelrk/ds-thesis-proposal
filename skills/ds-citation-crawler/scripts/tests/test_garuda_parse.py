@@ -34,3 +34,12 @@ def test_total_record_probe():
 
     html = '<p class="pagination-info">Page 1 of 2 | Total Record : 20</p>'
     assert parse_total_records(html) == 20
+
+
+def test_last_item_without_trailing_divider_is_not_dropped():
+    # Regression: `_ITEM.findall(html) or _ITEM_SOLO.findall(html)` kept only
+    # the terminated blocks, silently losing the final hit on a partial page.
+    truncated = FIXTURE.read_text(encoding="utf-8").rsplit(
+        '<div class="ui divider"></div>', 1
+    )[0]
+    assert len(parse_garuda_html(truncated)) == 2

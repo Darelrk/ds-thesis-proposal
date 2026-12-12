@@ -8,8 +8,8 @@ Garuda exposes a plain HTML search page; there is no JSON API. Each hit is a
 ``div.article-item`` block carrying the title, authors, journal line, abstract,
 DOI and a publisher PDF link. The parser below reads that markup directly.
 
-Note: the old host ``garuda.kemdikbud.go.id`` no longer resolves. The live host
-is ``garuda.kemdiktisaintek.go.id``.
+Note: the pre-2025 ``kemdikbud`` host no longer resolves; this module targets the
+current Kementerian host ``garuda.kemdiktisaintek.go.id``.
 """
 
 from __future__ import annotations
@@ -88,6 +88,25 @@ def _subtitle_fields(subtitles: List[str]) -> tuple:
     return journal, publisher
 
 
+def _item_blocks(html: str) -> List[str]:
+    """Return every article-item body exactly once, in document order.
+
+    ``_ITEM`` requires the trailing divider, so it misses a final, unterminated
+    hit; ``_ITEM_SOLO`` also matches that one. Union the two by match position
+    instead of picking one with ``or``, which would silently drop the trailing
+    record on a partial page.
+    """
+    spans: List[tuple[int, str]] = []
+    for match in _ITEM.finditer(html):
+        spans.append((match.start(), match.group(1)))
+    covered = {start for start, _ in spans}
+    for match in _ITEM_SOLO.finditer(html):
+        if match.start() not in covered:
+            spans.append((match.start(), match.group(1)))
+    spans.sort(key=lambda item: item[0])
+    return [body for _, body in spans]
+
+
 def parse_garuda_html(html: str) -> List[Dict]:
     """Parse Garuda search HTML into this skill's metadata shape.
 
@@ -95,7 +114,7 @@ def parse_garuda_html(html: str) -> List[Dict]:
     missing a year or DOI keep empty strings rather than guessed values.
     """
     records: List[Dict] = []
-    blocks = _ITEM.findall(html) or _ITEM_SOLO.findall(html)
+    blocks = _item_blocks(html)
     for block in blocks:
         title_match = _TITLE.search(block)
         if not title_match:
@@ -122,7 +141,7 @@ def parse_garuda_html(html: str) -> List[Dict]:
 
         volume_match = _VOLUME.search(journal_line)
         issue_match = _ISSUE.search(journal_line)
-        pages_match = _PAGES.search(block)
+        pages_match = _PAGES.search(journal_line)
 
         doi_match = _DOI.search(block)
         pdf_match = _PDF.search(block)
