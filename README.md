@@ -52,6 +52,13 @@ git clone https://github.com/Darelrk/ds-thesis-proposal.git "$HOME\.agents\skill
 - **Pandoc** (dan *LibreOffice* / mesin PDF jika menggunakan alur ekspor DOCX/PDF pada `thesis-polisher`)
 - **Git** (opsional `gh` CLI untuk pencarian repositori/kode dan verifikasi lisensi)
 
+Verifikasi instalasi tanpa jaringan (exit code `0` = semua tahap offline lulus):
+
+```bash
+# Verify the install without network
+python skills/ds-citation-crawler/scripts/smoke_test.py --offline
+```
+
 ## Contoh Penggunaan
 
 Panggil *skill* `ds-thesis-proposal` sesuai kondisi draf Anda:
