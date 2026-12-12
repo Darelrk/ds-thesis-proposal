@@ -1,0 +1,42 @@
+{
+  "status": "ok",
+  "message": {
+    "items": [
+      {
+        "DOI": "10.3390/app132112004",
+        "title": ["A Study on Dropout Prediction for University Students Using Machine Learning"],
+        "author": [
+          {"given": "Choong-Hee", "family": "Cho"},
+          {"given": "Yang Woo", "family": "Yu"},
+          {"given": "Hyeon Gyu", "family": "Kim"}
+        ],
+        "container-title": ["Applied Sciences"],
+        "publisher": "MDPI AG",
+        "issued": {"date-parts": [[2023, 11, 1]]},
+        "volume": "13",
+        "issue": "21",
+        "page": "12004",
+        "type": "journal-article",
+        "is-referenced-by-count": 92,
+        "URL": "https://doi.org/10.3390/app132112004"
+      },
+      {
+        "DOI": "10.1016/j.eswa.2023.120933",
+        "title": ["An explainable machine learning approach for student dropout prediction"],
+        "author": [
+          {"given": "João Gabriel Corrêa", "family": "Krüger"},
+          {"given": "Alceu de Souza", "family": "Britto"},
+          {"given": "Jean Paul", "family": "Barddal"}
+        ],
+        "container-title": ["Expert Systems with Applications"],
+        "publisher": "Elsevier BV",
+        "issued": {"date-parts": [[2023, 11]]},
+        "volume": "233",
+        "page": "120933",
+        "type": "journal-article",
+        "is-referenced-by-count": 160,
+        "URL": "https://doi.org/10.1016/j.eswa.2023.120933"
+      }
+    ]
+  }
+}
