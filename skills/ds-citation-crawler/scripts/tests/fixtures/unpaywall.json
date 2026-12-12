@@ -1,0 +1,14 @@
+{
+  "doi": "10.3390/app132112004",
+  "oa_status": "gold",
+  "is_oa": true,
+  "best_oa_location": {
+    "url_for_pdf": "https://www.mdpi.com/2076-3417/13/21/12004/pdf",
+    "license": "cc-by",
+    "host_type": "publisher"
+  },
+  "oa_locations": [
+    {"url_for_pdf": "https://www.mdpi.com/2076-3417/13/21/12004/pdf", "license": "cc-by"},
+    {"url_for_pdf": "https://repository.example.org/item.pdf", "license": "cc-by"}
+  ]
+}

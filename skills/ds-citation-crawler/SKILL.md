@@ -31,16 +31,19 @@ Use Jina Reader (`curl -s "https://r.jina.ai/<URL>"`), `gh` CLI if installed, an
 | Target Source | Primary Tooling |
 |---|---|
 | International ML/DS papers | `python skills/citation-management/scripts/search_openalex.py "<query>" --year-start <research_year-5> --limit 15 --format bibtex` and `skills/literature-search/scripts/` (`arxiv_atom.py`, `openalex_abstract.py`) |
-| Indonesian SINTA/Garuda & official reports | Jina Reader (`curl -s "https://r.jina.ai/<garuda-or-ojs-search-url>"`) for SINTA/Garuda/OJS pages; `python skills/citation-management/scripts/search_google_scholar.py "<query>" --year-start <research_year-5> --limit 15` when `scholarly` is installed (never bypass paywalls/CAPTCHAs) |
+| International journals | `search_crossref.py` (breadth) + `search_openalex.py` (citations/OA) |
+| Indonesian SINTA journals | `search_garuda.py`, then `download_pdf.py --url <pdf_url>` |
+| Indonesian SINTA/Garuda & official reports | Jina Reader (`curl -s "https://r.jina.ai/<garuda-or-ojs-search-url>"`) for SINTA/Garuda/OJS pages; `python skills/citation-management/scripts/search_google_scholar.py "<query>" --year-start <research_year-5> --limit 15` when `scholarly` + `bibtexparser<2` are installed and Google is not blocking (never bypass paywalls/CAPTCHAs) |
 | Datasets & software | `gh search repos "<query>"` (if `gh` installed) + license/version pages via Jina Reader |
 
 ### 3. Mandatory DOI & BibTeX Verification
-Resolve DOIs (`doi_to_bibtex.py`), extract metadata (`extract_metadata.py`), and validate via `python skills/citation-management/scripts/validate_citations.py <file.bib> --check-dois`. Keep genuinely undated docs as `n.d.` / `t.t.`.
+Resolve DOIs (`doi_to_bibtex.py`), extract metadata (`extract_metadata.py`), and validate via `python skills/citation-management/scripts/validate_citations.py <file.bib> --check-dois`. Keep genuinely undated docs as `n.d.` / `t.t.`. Before pasting a generated `.bib` into LaTeX, run `python skills/citation-management/scripts/format_bibtex.py <file.bib> --rekey --deduplicate`: it normalises page ranges, DOI prefixes and author separators, rekeys colliding citation keys and drops duplicate entries, but it does **not** escape LaTeX special characters (`&`, `%`), so escape those yourself.
 
 ### 4. Legal OA/SINTA PDF Download & Markdown Extraction
 Run `python scripts/download_pdf.py --bib references.bib -o literature_pdfs` (or `--doi` / `--url`).
-- Downloads legal OA/arXiv/SINTA-OJS PDFs (`%PDF` validated) to `literature_pdfs/<citekey>.pdf` and extracts full text to `literature_pdfs/extracted/<citekey>.md`.
+- Downloads legal OA/arXiv/SINTA-OJS PDFs (`%PDF` validated) to `literature_pdfs/<stem>.pdf` and extracts full text to `literature_pdfs/extracted/<stem>.md`, where `<stem>` is `safe_stem(label)` — the DOI for `--doi` targets, the citekey for `--bib` entries.
 - If `oa_not_found_or_paywalled`, run **1 replacement search** for comparable Open-Access papers (`search_openalex.py`); if retained without PDF, tag `[ABSTRACT-ONLY]` and restrict claims strictly to the abstract. (Use `skills/paper-fulltext-harvest/` only if user supplies institutional TDM keys.)
+- Run `python scripts/build_literature_manifest.py --bib references.bib --pdf-dir literature_pdfs` so `Tabel 2.1` reads from the manifest instead of being filled by hand.
 
 ### 5. SOTA Matrix Output (`Tabel 2.1`)
 Follow `skills/paper-reading/SKILL.md` and `skills/related-work-survey/SKILL.md`. Deliver verified `.bib`, `Tabel 2.1` (`Penulis (Tahun) | Data/Objek | Metode & Evaluasi | Temuan & Kelemahan`), PDF/Markdown paths, and read-depth log (`[FULL-TEXT]`, `[ABSTRACT-ONLY]`, `[STATIC-CODE]`).
