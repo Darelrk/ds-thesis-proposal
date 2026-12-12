@@ -13,7 +13,7 @@ Route Bab 1–3 Data Science thesis proposals across any entry point while keepi
 - `skills/ds-proposal-title-deconstructor/SKILL.md` (Title anatomy, track lock, risks & starter log)
 - `skills/ds-proposal-bab1/SKILL.md` (Create/Improvise Bab 1 `1.1–1.5`)
 - `skills/ds-proposal-bab2/SKILL.md` (Create/Improvise Bab 2 `2.1–2.5` + `Tabel 2.1`)
-- `skills/ds-citation-crawler/SKILL.md` (bundles `agent-reach`, `literature-search`, `citation-management`, `paper-reading`, `related-work-survey`)
+- `skills/ds-citation-crawler/SKILL.md` (bundles `literature-search`, `citation-management`, `paper-fulltext-harvest`, `paper-reading`, `related-work-survey`)
 - `skills/ds-legal-data-crawling/SKILL.md`
 - `skills/ds-proposal-bab3-improver/SKILL.md` (Create/Improvise Bab 3 `3.1–3.5`)
 - `skills/ds-proposal-auditor/SKILL.md`

@@ -9,7 +9,7 @@ description: Use when crawling, discovering, downloading journal PDFs, extractin
 
 Discover references, download legal Open-Access / SINTA OJS PDFs to Markdown (`.md`), and verify BibTeX with zero fabricated metadata.
 
-**BUNDLED SKILLS (inside `skills/`):** `skills/agent-reach/`, `skills/literature-search/`, `skills/citation-management/`, `skills/paper-fulltext-harvest/`, `skills/paper-reading/`, and `skills/related-work-survey/`.
+**BUNDLED SKILLS (inside `skills/`):** `skills/literature-search/`, `skills/citation-management/`, `skills/paper-fulltext-harvest/`, `skills/paper-reading/`, and `skills/related-work-survey/`.
 
 ## The Iron Law
 
@@ -24,15 +24,15 @@ Never guess DOIs, years, or findings from memory, never cite `> 5`-year empirica
 ## Workflow
 
 ### 1. Check Available Channels First
-Run `agent-reach doctor --json` if `agent-reach` CLI is installed; else use Jina Reader (`curl`) and scripts in `skills/citation-management/scripts/` + `skills/literature-search/scripts/`. If offline, output `[NEEDS VERIFICATION]` templates.
+Use Jina Reader (`curl -s "https://r.jina.ai/<URL>"`), `gh` CLI if installed, and scripts in `skills/citation-management/scripts/` + `skills/literature-search/scripts/`. If offline, output `[NEEDS VERIFICATION]` templates.
 
 ### 2. Dual-Track Discovery (Max 3 Queries per Bucket)
 
 | Target Source | Primary Tooling |
 |---|---|
 | International ML/DS papers | `python skills/citation-management/scripts/search_openalex.py "<query>" --year-start <research_year-5> --limit 15 --format bibtex` and `skills/literature-search/scripts/` (`arxiv_atom.py`, `openalex_abstract.py`) |
-| Indonesian SINTA/Garuda & official reports | `skills/agent-reach/references/` (`search.md`, `web.md`): Exa (`mcporter` if installed) + Jina Reader (`curl -s "https://r.jina.ai/<URL>"`) |
-| Datasets & software | `skills/agent-reach/references/dev.md`: GitHub (`gh search repos`) + license/version pages |
+| Indonesian SINTA/Garuda & official reports | Jina Reader (`curl -s "https://r.jina.ai/<garuda-or-ojs-search-url>"`) for SINTA/Garuda/OJS pages; `python skills/citation-management/scripts/search_google_scholar.py "<query>" --year-start <research_year-5> --limit 15` when `scholarly` is installed (never bypass paywalls/CAPTCHAs) |
+| Datasets & software | `gh search repos "<query>"` (if `gh` installed) + license/version pages via Jina Reader |
 
 ### 3. Mandatory DOI & BibTeX Verification
 Resolve DOIs (`doi_to_bibtex.py`), extract metadata (`extract_metadata.py`), and validate via `python skills/citation-management/scripts/validate_citations.py <file.bib> --check-dois`. Keep genuinely undated docs as `n.d.` / `t.t.`.

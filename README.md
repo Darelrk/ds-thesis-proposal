@@ -29,7 +29,7 @@ git clone https://github.com/Darelrk/ds-thesis-proposal.git "$HOME\.agents\skill
 - `skills/ds-proposal-bab1/` — Menyusun atau memperbaiki **Bab I (`1.1–1.5`)** dengan pemetaan *Golden Thread* 1-to-1 antara Rumusan Masalah dan Tujuan.
 - `skills/ds-proposal-bab2/` — Menyusun atau memperbaiki **Bab II (`2.1–2.5`)**, termasuk `Tabel 2.1` (*Matriks Penelitian Terdahulu*), *research gap*, teori inti, `Gambar 2.1`, dan indikator evaluasi.
 - `skills/ds-proposal-bab3-improver/` — Menyusun atau mengimprovisasi **Bab III (`3.1–3.5`)**, lengkap dengan skrip audit *leakage*, uji asumsi statistik, analisis *power*, dan diagram alir `Gambar 3.1`.
-- `skills/ds-citation-crawler/` — Pencarian literatur, verifikasi DOI/BibTeX, pengunduhan PDF *Open Access*/SINTA OJS ke `.md` (`scripts/download_pdf.py`), serta rangkuman sitasi terbundel (`agent-reach`, `literature-search`, `citation-management`, `paper-fulltext-harvest`, `paper-reading`, `related-work-survey`).
+- `skills/ds-citation-crawler/` — Pencarian literatur, verifikasi DOI/BibTeX, pengunduhan PDF *Open Access*/SINTA OJS ke `.md` (`scripts/download_pdf.py`), serta rangkuman sitasi terbundel (`literature-search`, `citation-management`, `paper-fulltext-harvest`, `paper-reading`, `related-work-survey`).
 - `skills/ds-legal-data-crawling/` — Protokol *crawling*/pengumpulan data legal (`robots.txt`, ToS, lisensi, dan kepatuhan UU PDP No. 27/2022).
 - `skills/ds-proposal-auditor/` — Audit kelayakan Sempro (`Lampiran B` & `Tabel B.1`), audit keselarasan *Golden Thread*, deteksi *data leakage*, cek sitasi 5 tahun terakhir (`scripts/audit_citation_recency.py`), serta simulasi pertanyaan dosen penguji.
 - `skills/thesis-polisher/` — Pemeriksaan PUEBI/tata tulis UMSU serta konversi/pemformatan dokumen DOCX/PDF (`umsu-ds-skripsi.yml`, `apa.csl`, `scripts/office/validate.py`).
@@ -50,7 +50,7 @@ git clone https://github.com/Darelrk/ds-thesis-proposal.git "$HOME\.agents\skill
 
 - **Python 3.10+** (untuk skrip audit sitasi, KBBI, pengunduhan PDF, validasi OOXML, dan pascaproses DOCX)
 - **Pandoc** (dan *LibreOffice* / mesin PDF jika menggunakan alur ekspor DOCX/PDF pada `thesis-polisher`)
-- **Git** (opsional `gh` CLI / `mcporter` untuk kanal pencarian tertentu di `agent-reach`)
+- **Git** (opsional `gh` CLI untuk pencarian repositori/kode dan verifikasi lisensi)
 
 ## Contoh Penggunaan
 
