@@ -10,8 +10,9 @@ being eyeballed into a Word table.
 
 Rows come from the brace-aware parser in citation-management's ``_common.py``
 so a title such as ``{AlphaFold}`` is not truncated. The DOI stem convention
-matches ``download_pdf.py``: the first of ``safe_stem(doi)`` and the citekey
-whose ``.pdf`` or ``.md`` exists on disk wins.
+matches ``download_pdf.py``: ``safe_stem(doi)``, ``safe_stem(citekey)`` and the
+raw citekey are all tried, and the PDF and Markdown are resolved separately so
+one citation can combine a DOI-named PDF with a citekey-named extract.
 """
 
 from __future__ import annotations
@@ -51,28 +52,42 @@ def _artifact_paths(
 ) -> tuple[Path | None, Path | None]:
     """Locate the PDF and extracted Markdown for one citation, if any.
 
-    Tries the DOI-derived stem first (what ``download_pdf.py`` names files)
-    and falls back to the citekey (what hand-curated downloads often use).
-    Returns the first stem with at least one artifact on disk.
+    Stem candidates are ``safe_stem(doi)`` (what ``download_pdf.py`` writes for
+    a ``--doi`` target), ``safe_stem(citekey)`` (what it writes for a ``--bib``
+    target) and the raw citekey (hand-curated downloads). The PDF and the
+    Markdown are resolved independently over that list: a DOI-named PDF whose
+    text was extracted next to a citekey-named original is still one full text,
+    and stopping at the first stem with any artifact loses the other half.
     """
     pdf_dir = Path(pdf_dir)
     extracted_dir = pdf_dir / "extracted"
 
-    stems = []
-    if doi:
-        stems.append(safe_stem(doi))
-    if citekey:
-        stems.append(citekey)
+    candidates: list[str] = []
+    for stem in (
+        safe_stem(doi) if doi else "",
+        safe_stem(citekey) if citekey else "",
+        citekey,
+    ):
+        if stem and stem not in candidates:
+            candidates.append(stem)
 
-    for stem in stems:
-        pdf_path = pdf_dir / f"{stem}.pdf"
-        md_path = extracted_dir / f"{stem}.md"
-        if pdf_path.exists() or md_path.exists():
-            return (
-                pdf_path if pdf_path.exists() else None,
-                md_path if md_path.exists() else None,
-            )
-    return None, None
+    pdf_path = next(
+        (
+            pdf_dir / f"{stem}.pdf"
+            for stem in candidates
+            if (pdf_dir / f"{stem}.pdf").is_file()
+        ),
+        None,
+    )
+    md_path = next(
+        (
+            extracted_dir / f"{stem}.md"
+            for stem in candidates
+            if (extracted_dir / f"{stem}.md").is_file()
+        ),
+        None,
+    )
+    return pdf_path, md_path
 
 
 def _load_download_report(pdf_dir: Path) -> dict[str, dict]:
@@ -145,7 +160,10 @@ def write_manifest(rows: list[dict[str, str]], destination: Path) -> None:
         write_json(destination, rows)
         return
 
-    with destination.open("w", encoding="utf-8", newline="") as handle:
+    # Excel opens a plain UTF-8 CSV as the legacy code page and mangles every
+    # accented author name, so the CSV branch carries a BOM. JSON stays BOM-free
+    # because parsers treat the BOM as data.
+    with destination.open("w", encoding="utf-8-sig", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=COLUMNS)
         writer.writeheader()
         writer.writerows(rows)
@@ -174,7 +192,29 @@ def main() -> None:
     if not args.bib.exists():
         sys.exit(f"BibTeX file not found: {args.bib}")
 
-    rows = build_rows(args.bib, args.pdf_dir)
+    try:
+        rows = build_rows(args.bib, args.pdf_dir)
+    except UnicodeDecodeError:
+        sys.exit(
+            f"Cannot read {args.bib} as UTF-8; re-export the .bib from Zotero/"
+            "Mendeley as UTF-8 (Unicode) instead of a legacy code page."
+        )
+
+    if not rows:
+        # A file that contains @-entries but yields no rows is a parse failure
+        # (unbalanced braces, truncated export), not an empty bibliography.
+        # Exiting 0 here used to write an empty Tabel 2.1 that looked like success.
+        try:
+            text = args.bib.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            text = ""
+        if "@" in text:
+            sys.exit(
+                f"Parsed 0 rows from {args.bib} even though it contains @-entries; "
+                "the file is not valid BibTeX (check for unbalanced braces or a "
+                "truncated export)."
+            )
+
     write_manifest(rows, args.output)
 
     fulltext = sum(1 for row in rows if row["provenance_tag"] == PROVENANCE_FULLTEXT)

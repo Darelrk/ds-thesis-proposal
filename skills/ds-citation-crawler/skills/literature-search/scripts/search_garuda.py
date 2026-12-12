@@ -52,10 +52,61 @@ _VOLUME = re.compile(r'Vol\.?\s*(\d+)', re.I)
 _ISSUE = re.compile(r'No\.?\s*(\d+)', re.I)
 _PAGES = re.compile(r'\bpp?\.?\s*(\d+\s*[-\u2013]\s*\d+)', re.I)
 
+# Cap the wait taken from Retry-After: a search is interactive, not a batch job.
+_RETRY_AFTER_DEFAULT = 1.0
+_RETRY_AFTER_CAP = 5.0
+
 
 def _clean(text: str) -> str:
     """Collapse whitespace and drop any inline markup left in a field."""
     return " ".join(_TAG.sub(" ", text).split())
+
+
+def _retry_after(response: requests.Response) -> float:
+    """Seconds requested by ``Retry-After``, defaulting to one second."""
+    raw = (getattr(response, "headers", None) or {}).get("Retry-After", "")
+    try:
+        return max(float(raw), 0.0)
+    except (TypeError, ValueError):
+        return _RETRY_AFTER_DEFAULT
+
+
+def _get(session: requests.Session, url: str, params: Dict) -> requests.Response:
+    """GET with one retry on 429/5xx and a status-bearing RuntimeError.
+
+    Garuda rate-limits and its proxy occasionally answers 502. Retrying once,
+    honouring ``Retry-After`` up to five seconds, turns a transient blip into a
+    successful search; a second failure is reported with the status code so the
+    CLI exits 2 instead of printing a bare ``HTTPError``.
+    """
+    for attempt in range(2):
+        try:
+            response = session.get(url, params=params, timeout=30)
+            response.raise_for_status()
+            return response
+        except requests.exceptions.HTTPError as error:
+            status = getattr(error.response, "status_code", 0) or 0
+            transient = status == 429 or status >= 500
+            if not transient or attempt:
+                if transient:
+                    raise RuntimeError(
+                        f"Garuda returned HTTP {status} twice; the host is "
+                        "rate-limiting or overloaded -- retry later or lower --limit"
+                    ) from error
+                raise
+            time.sleep(min(_retry_after(error.response), _RETRY_AFTER_CAP))
+    raise RuntimeError("Garuda request failed without a response")  # pragma: no cover
+
+
+def _unique_key(base: str, used: set) -> str:
+    """Return ``base`` or the first free ``basea``..``basez``/``base1`` variant."""
+    candidate = base
+    suffix = 0
+    while candidate in used:
+        suffix += 1
+        candidate = f"{base}{chr(96 + suffix)}" if suffix <= 26 else f"{base}{suffix}"
+    used.add(candidate)
+    return candidate
 
 
 def parse_total_records(html: str) -> int:
@@ -135,9 +186,13 @@ def parse_garuda_html(html: str) -> List[Dict]:
         year_match = _YEAR.search(journal_line)
         year = year_match.group(1) if year_match else ""
 
-        journal = _YEAR.sub("", journal_line)
-        journal = re.sub(r"\s*:.*$", "", journal)
-        journal = journal.strip(" :;,")
+        # Garuda's journal subtitle reads e.g.
+        # ``MATAAZIR: Jurnal Administrasi dan Manajemen Pendidikan Vol. 6 No. 2
+        # (2025): Edisi Juli-Desember 2025``. The journal name itself may hold a
+        # colon, so drop the parenthesised year (and the issue note after it),
+        # then cut at the first volume/issue marker.
+        line = re.sub(r"\s*\(\d{4}\)\s*:.*$", "", journal_line)
+        journal = re.split(r"\s+Vol\.?\s*\d+|\s+No\.?\s*\d+", line)[0].strip(" :;,")
 
         volume_match = _VOLUME.search(journal_line)
         issue_match = _ISSUE.search(journal_line)
@@ -174,25 +229,39 @@ def parse_garuda_html(html: str) -> List[Dict]:
 
 
 def to_bibtex(records: List[Dict]) -> str:
-    """Render normalised records as BibTeX entries separated by blank lines."""
+    """Render normalised records as BibTeX entries separated by blank lines.
+
+    Two records that reduce to the same key (same first author, year and title
+    word) get ``a``, ``b``... suffixes, so one export never repeats a key.
+    """
     # Sibling directory is on sys.path only when run as a script; import late
     # so the module never fails to load when it is imported from tests.
     from _common import citation_key, protect_title, render_entry
 
     entries = []
+    used_keys: set = set()
     for record in records:
-        key = citation_key(
-            record.get("authors", ""),
-            record.get("year", ""),
-            record.get("title", ""),
+        key = _unique_key(
+            citation_key(
+                record.get("authors", ""),
+                record.get("year", ""),
+                record.get("title", ""),
+            ),
+            used_keys,
         )
         fields = {
             "author": record.get("authors", ""),
             "title": protect_title(record.get("title", "")),
             "journal": record.get("journal", ""),
             "year": record.get("year", ""),
+            "volume": record.get("volume", ""),
+            "number": record.get("issue", ""),
+            "pages": record.get("pages", ""),
+            "publisher": record.get("publisher", ""),
             "doi": record.get("doi", ""),
             "url": record.get("url", ""),
+            "citations": str(record.get("citations") or ""),
+            "is_open_access": str(record.get("is_open_access", "")),
         }
         entries.append(render_entry("article", key, fields))
     return "\n\n".join(entries) + ("\n" if entries else "")
@@ -202,42 +271,59 @@ def search(query: str, limit: int = 20,
            year_start: Optional[int] = None,
            max_pages: int = 5,
            base_url: str = BASE_URL) -> List[Dict]:
-    """Search Garuda page by page and return normalised metadata records."""
-    session = requests.Session()
-    session.headers.update({"User-Agent": USER_AGENT})
+    """Search Garuda page by page and return normalised metadata records.
 
+    Raises ``RuntimeError`` when the site answers 200 with no article blocks at
+    all: that is a block or a markup change, not an empty result set, and
+    returning ``[]`` would hide it behind a "no results" exit code.
+    """
     records: List[Dict] = []
     seen = 0
     total = 0
 
-    for page in range(1, max_pages + 1):
-        print(f"Fetching Garuda page {page}: {query}", file=sys.stderr)
-        response = session.get(
-            f"{base_url}/documents",
-            params={"q": query, "page": page},
-            timeout=30,
-        )
-        response.raise_for_status()
+    with requests.Session() as session:
+        session.headers.update({"User-Agent": USER_AGENT})
 
-        page_records = parse_garuda_html(response.text)
-        if page == 1:
-            total = parse_total_records(response.text)
-        if not page_records:
-            break
+        for page in range(1, max_pages + 1):
+            print(f"Fetching Garuda page {page}: {query}", file=sys.stderr)
+            response = _get(
+                session,
+                f"{base_url}/documents",
+                {"q": query, "page": page},
+            )
 
-        seen += len(page_records)
-        for record in page_records:
-            if year_start:
-                year = record.get("year", "")
-                if not year or int(year) < year_start:
-                    continue
-            records.append(record)
-            if len(records) >= limit:
-                return records
+            page_records = parse_garuda_html(response.text)
+            if page == 1:
+                total = parse_total_records(response.text)
+                if not page_records:
+                    if total == 0 and _TOTAL.search(response.text):
+                        # An explicit "Total Record : 0" page is a real miss.
+                        break
+                    raise RuntimeError(
+                        "Garuda answered HTTP 200 but no article blocks could be "
+                        "parsed; the query may have been blocked or the result "
+                        "markup changed"
+                    )
+            if not page_records:
+                print(
+                    f"Incomplete: parsed {seen} of {total} records",
+                    file=sys.stderr,
+                )
+                break
 
-        if total and seen >= total:
-            break
-        time.sleep(0.2)
+            seen += len(page_records)
+            for record in page_records:
+                if year_start:
+                    year = record.get("year", "")
+                    if not year or int(year) < year_start:
+                        continue
+                records.append(record)
+                if len(records) >= limit:
+                    return records
+
+            if total and seen >= total:
+                break
+            time.sleep(0.2)
 
     print(f"Retrieved {len(records)} results", file=sys.stderr)
     return records
@@ -245,6 +331,11 @@ def search(query: str, limit: int = 20,
 
 def main():
     """Command-line interface."""
+    if hasattr(sys.stdout, "reconfigure"):
+        # Redirected output defaults to the console code page (cp1252 on
+        # Windows), which cannot encode Greek letters or math in titles.
+        sys.stdout.reconfigure(encoding="utf-8")
+
     parser = argparse.ArgumentParser(
         description="Search Garuda, the Indonesian journal index (HTML scraping, no API key)",
         epilog='Example: python search_garuda.py "student dropout" --limit 20 --format bibtex',
@@ -265,6 +356,9 @@ def main():
 
     args = parser.parse_args()
 
+    if args.limit < 1:
+        parser.error("--limit must be at least 1")
+
     try:
         records = search(
             args.query,
@@ -273,6 +367,10 @@ def main():
             max_pages=args.max_pages,
             base_url=args.base_url,
         )
+    except RuntimeError as error:
+        # Blocked/empty page or a twice-failed host: a diagnosis, not a miss.
+        print(f"Error: {error}", file=sys.stderr)
+        sys.exit(2)
     except (requests.exceptions.RequestException, ValueError) as error:
         print(f"Error: Garuda search failed ({type(error).__name__})", file=sys.stderr)
         sys.exit(2)

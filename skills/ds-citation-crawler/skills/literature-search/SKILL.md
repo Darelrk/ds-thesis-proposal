@@ -110,6 +110,8 @@ Format as a ranked list with key metadata:
 2. ...
 ```
 
+Before pasting an exported `.bib` into LaTeX, run `python skills/citation-management/scripts/format_bibtex.py <file>.bib --rekey --deduplicate`: it normalises page ranges, DOI prefixes and author separators, rekeys colliding citation keys and removes duplicate entries, but it does not escape LaTeX special characters such as `&` or `%`.
+
 ### Step 6: Deep Dive (Optional)
 
 If user wants to go deeper on any paper:

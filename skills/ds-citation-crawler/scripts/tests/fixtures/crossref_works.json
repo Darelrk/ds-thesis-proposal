@@ -18,6 +18,15 @@
         "page": "12004",
         "type": "journal-article",
         "is-referenced-by-count": 92,
+        "abstract": "<jats:p>Predicting student dropout is essential for universities dealing with high attrition rates.</jats:p>",
+        "license": [
+          {
+            "URL": "http://creativecommons.org/licenses/by/4.0/",
+            "content-version": "vor",
+            "delay-in-days": 0,
+            "start": "2023-11-01T00:00:00Z"
+          }
+        ],
         "URL": "https://doi.org/10.3390/app132112004"
       },
       {

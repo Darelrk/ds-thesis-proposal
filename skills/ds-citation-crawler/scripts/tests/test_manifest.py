@@ -3,10 +3,12 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from build_literature_manifest import build_rows, write_manifest  # noqa: E402
+from build_literature_manifest import build_rows, main, write_manifest  # noqa: E402
 
 BIB = """
 @article{Kim2023student,
@@ -70,12 +72,28 @@ def test_csv_header_matches_spec(tmp_path):
     bib.write_text(BIB, encoding="utf-8")
     out = tmp_path / "manifest.csv"
     write_manifest(build_rows(bib, tmp_path), out)
-    header = next(csv.reader(out.read_text(encoding="utf-8").splitlines()))
+    header = next(csv.reader(out.read_text(encoding="utf-8-sig").splitlines()))
     assert header == [
         "citekey", "doi", "title", "authors", "journal", "year", "citations",
         "is_open_access", "license", "oa_status", "provenance_tag", "pdf_path",
         "md_path", "pages", "source",
     ]
+
+
+def test_csv_carries_a_utf8_bom_for_excel(tmp_path):
+    bib = tmp_path / "references.bib"
+    bib.write_text(BIB, encoding="utf-8")
+    out = tmp_path / "manifest.csv"
+    write_manifest(build_rows(bib, tmp_path), out)
+    assert out.read_bytes()[:3] == b"\xef\xbb\xbf"
+
+
+def test_json_manifest_stays_bom_free(tmp_path):
+    bib = tmp_path / "references.bib"
+    bib.write_text(BIB, encoding="utf-8")
+    out = tmp_path / "manifest.json"
+    write_manifest(build_rows(bib, tmp_path), out)
+    assert out.read_bytes()[:1] == b"["
 
 
 def test_download_report_fills_licence_and_oa_status(tmp_path):
@@ -112,3 +130,88 @@ def test_malformed_download_report_is_ignored(tmp_path):
     rows = build_rows(bib, tmp_path)
     assert rows  # still builds; a corrupt report must not abort the manifest
     assert all(row["license"] == "" for row in rows)
+
+
+def test_pdf_and_markdown_are_resolved_independently(tmp_path):
+    # A DOI-named PDF with a citekey-named extract is one full text. The old
+    # implementation stopped at the first stem with ANY artifact and returned
+    # (pdf, None), so this row degraded to [ABSTRACT-ONLY].
+    bib = tmp_path / "references.bib"
+    bib.write_text(BIB, encoding="utf-8")
+    pdf_dir = tmp_path / "pdfs"
+    (pdf_dir / "extracted").mkdir(parents=True)
+    (pdf_dir / "10.3390_app13106275.pdf").write_bytes(b"%PDF-1.4")
+    (pdf_dir / "extracted" / "Kim2023student.md").write_text("# text", encoding="utf-8")
+
+    rows = {row["citekey"]: row for row in build_rows(bib, pdf_dir)}
+    kim = rows["Kim2023student"]
+    assert kim["pdf_path"].endswith("10.3390_app13106275.pdf")
+    assert kim["md_path"].endswith("Kim2023student.md")
+    assert kim["provenance_tag"] == "[FULL-TEXT]"
+
+
+def test_safe_stem_mirrors_download_pdf():
+    import download_pdf
+
+    from _crawler_common import safe_stem
+
+    # download_pdf.py normalises a DOI before naming the file, so a URL-form
+    # DOI lands on the same stem as the bare DOI.
+    assert safe_stem("https://doi.org/10.3390/app132112004") == "10.3390_app132112004"
+    for raw in ("10.3390/app13106275", "Kruger2023explainable", "doi:10.1/x"):
+        expected = download_pdf.safe_stem(download_pdf.normalize_doi(raw))
+        assert safe_stem(raw) == expected, raw
+
+
+def test_safe_stem_truncates_a_130_char_doi():
+    import download_pdf
+
+    from _crawler_common import safe_stem
+
+    long_doi = "10.1234/" + "a" * 140
+    assert len(safe_stem(long_doi)) == 120
+    assert safe_stem(long_doi) == download_pdf.safe_stem(long_doi)
+
+
+def test_zero_rows_from_a_file_with_entries_exits_non_zero(tmp_path, monkeypatch):
+    bib = tmp_path / "broken.bib"
+    # Unterminated entry: the parser walks to the end of the file and gives up.
+    bib.write_text("@article{broken, title = {Unclosed}\n", encoding="utf-8")
+    out = tmp_path / "manifest.csv"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "build_literature_manifest.py",
+            "--bib", str(bib),
+            "--pdf-dir", str(tmp_path),
+            "-o", str(out),
+        ],
+    )
+    with pytest.raises(SystemExit) as excinfo:
+        main()
+    assert excinfo.value.code != 0
+    assert str(bib) in str(excinfo.value)
+    assert not out.exists()
+
+
+def test_non_utf8_bibliography_exits_with_a_hint(tmp_path, monkeypatch):
+    bib = tmp_path / "legacy.bib"
+    bib.write_bytes(
+        "@article{a, author = {Müller}, title = {Café study}, year = {2020}}".encode("cp1252")
+    )
+    out = tmp_path / "manifest.csv"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "build_literature_manifest.py",
+            "--bib", str(bib),
+            "--pdf-dir", str(tmp_path),
+            "-o", str(out),
+        ],
+    )
+    with pytest.raises(SystemExit) as excinfo:
+        main()
+    assert excinfo.value.code != 0
+    assert "UTF-8" in str(excinfo.value)
