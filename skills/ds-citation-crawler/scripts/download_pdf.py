@@ -28,7 +28,9 @@ USER_AGENT = "ds-citation-crawler/1.1 (academic-oa-pdf-fetcher)"
 TIMEOUT = 25
 MIN_PDF_BYTES = 10_240
 RETRY_ATTEMPTS = 3
-RETRY_BACKOFF = (1, 2, 4)
+# Three attempts means two waits; the third value would only be reached by a
+# fourth attempt, so it is not listed.
+RETRY_BACKOFF = (1, 2)
 RETRYABLE_STATUS = {429}
 SAFE_NAME_RE = re.compile(r"[^0-9A-Za-z._-]+")
 BIB_ENTRY_RE = re.compile(r"@\w+\s*\{\s*([^,\s]+)\s*,(.+?)\n\s*\}", re.S)
@@ -82,8 +84,8 @@ def get_with_retry(
     """GET a URL, retrying transient failures only.
 
     Retries 429, 5xx, timeouts, and connection errors up to RETRY_ATTEMPTS
-    times with 1s/2s/4s backoff. Client errors such as 403/404 are returned
-    immediately and never retried.
+    times, waiting 1s then 2s between attempts. Client errors such as 403/404
+    are returned immediately and never retried.
     """
     last_exc: Optional[Exception] = None
     last_resp: Optional[requests.Response] = None
@@ -183,6 +185,38 @@ def merge_candidates(
     return merged
 
 
+def _metadata_from(unpaywall: Optional[dict], openalex: Optional[dict]) -> dict[str, str]:
+    """Licence and OA status from the two sources that report them."""
+    up_best = (unpaywall or {}).get("best_oa_location") or {}
+    oa_best = (openalex or {}).get("best_oa_location") or {}
+    return {
+        "license": up_best.get("license") or oa_best.get("license") or "",
+        "oa_status": (unpaywall or {}).get("oa_status") or "",
+    }
+
+
+def resolve_oa_metadata(
+    session: requests.Session,
+    doi: Optional[str],
+    email: Optional[str],
+) -> dict[str, str]:
+    """Fetch licence/OA status for a DOI without resolving PDF candidates.
+
+    A paper already on disk still needs this: without it, a batch re-run
+    without ``--overwrite`` blanks the licence on every existing record.
+    """
+    if not doi:
+        return {"license": "", "oa_status": ""}
+    clean_doi = normalize_doi(doi)
+    unpaywall = (
+        fetch_json(session, f"https://api.unpaywall.org/v2/{clean_doi}", {"email": email})
+        if email
+        else None
+    )
+    openalex = fetch_json(session, f"https://api.openalex.org/works/https://doi.org/{clean_doi}")
+    return _metadata_from(unpaywall, openalex)
+
+
 def discover_oa_candidates(
     session: requests.Session,
     doi: Optional[str],
@@ -218,12 +252,7 @@ def discover_oa_candidates(
 
     candidates = merge_candidates(unpaywall, openalex, semantic_scholar, crossref)
 
-    up_best = (unpaywall or {}).get("best_oa_location") or {}
-    oa_best = (openalex or {}).get("best_oa_location") or {}
-    metadata = {
-        "license": up_best.get("license") or oa_best.get("license") or "",
-        "oa_status": (unpaywall or {}).get("oa_status") or "",
-    }
+    metadata = _metadata_from(unpaywall, openalex)
 
     extra: list[str] = []
     for source in (doi or "", url or ""):
@@ -507,6 +536,7 @@ def _process_target(
 
     if out_path.exists() and not overwrite and out_path.read_bytes()[:4] == b"%PDF":
         status = "already_exists"
+        metadata = resolve_oa_metadata(session, doi, email)
     else:
         candidates, metadata = discover_oa_candidates(session, doi, url, email)
         for candidate in candidates:
