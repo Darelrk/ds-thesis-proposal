@@ -112,17 +112,41 @@ def _authors(item: Dict) -> str:
     return " and ".join(names)
 
 
-def _license(item: Dict) -> str:
-    """First licence URL Crossref reports for the work, or '' when unlicensed."""
+def _licences(item: Dict) -> List[str]:
+    """Every licence URL Crossref reports, in order, without blanks."""
+    urls: List[str] = []
     for entry in item.get("license") or []:
         if isinstance(entry, str):
-            if entry.strip():
-                return entry.strip()
+            url = entry.strip()
         elif isinstance(entry, dict):
             url = (entry.get("URL") or "").strip()
-            if url:
-                return url
-    return ""
+        else:
+            url = ""
+        if url:
+            urls.append(url)
+    return urls
+
+
+# Crossref's ``license`` array is not an open-access flag: publishers use it for
+# TDM and site terms too (Wiley: ``termsAndConditions#vor``). These markers are
+# what an actually reusable licence looks like.
+_OPEN_LICENCE_MARKERS = (
+    "creativecommons.org",
+    "publicdomain",
+    "openaccess",
+    "open-access",
+    "doaj.org",
+    "/licenses/by",
+    "cc-by",
+    "cc0",
+)
+
+
+def _is_open_licence(url: str) -> bool:
+    """True when a licence URL grants reuse, not merely publisher terms."""
+    lowered = (url or "").lower()
+    return any(marker in lowered for marker in _OPEN_LICENCE_MARKERS)
+
 
 
 def _plain_abstract(raw: str) -> str:
@@ -198,7 +222,8 @@ def parse_crossref_response(
             continue
 
         containers = item.get("container-title") or []
-        licenses = item.get("license") or []
+        licence_urls = _licences(item)
+        open_url = next((url for url in licence_urls if _is_open_licence(url)), "")
         records.append({
             "doi": doi,
             "title": title,
@@ -211,10 +236,13 @@ def parse_crossref_response(
             "pages": format_pages(item.get("page")),
             "type": item.get("type") or "",
             "citations": item.get("is-referenced-by-count") or 0,
-            # A licence URL is the only OA signal in this selection; without
-            # one the work is reported as closed rather than optimistically open.
-            "is_open_access": bool(licenses),
-            "license": _license(item),
+            # An open licence is the only OA signal here; publisher terms are
+            # kept in `license` for transparency but do not imply reuse rights.
+            "is_open_access": bool(open_url),
+            "license": open_url or (licence_urls[0] if licence_urls else ""),
+            "oa_status": "open" if open_url else (
+                "publisher-terms" if licence_urls else "closed"
+            ),
             "abstract": _plain_abstract(item.get("abstract") or ""),
             "url": item.get("URL") or "",
             "source": "crossref",
@@ -254,6 +282,7 @@ def to_bibtex(records: List[Dict]) -> str:
             "publisher": record.get("publisher", ""),
             "citations": str(record.get("citations") or ""),
             "is_open_access": str(record.get("is_open_access", "")),
+            "oa_status": record.get("oa_status", ""),
         }
         if record.get("license"):
             fields["license"] = record["license"]

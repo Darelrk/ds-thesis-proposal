@@ -132,7 +132,9 @@ def build_rows(bib_path: Path, pdf_dir: Path) -> list[dict[str, str]]:
             "journal": fields.get("journal") or fields.get("booktitle", ""),
             "year": fields.get("year", ""),
             "citations": str(fields.get("citations", "")),
-            "is_open_access": str(fields.get("is_open_access", "")),
+            "is_open_access": str(fields.get("is_open_access", "")) or (
+                "True" if downloaded.get("status") in {"downloaded", "already_exists"} else ""
+            ),
             "license": fields.get("license") or downloaded.get("license", ""),
             "oa_status": fields.get("oa_status") or downloaded.get("oa_status", ""),
             "provenance_tag": provenance_for(md_path),

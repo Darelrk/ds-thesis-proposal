@@ -5,9 +5,28 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from download_pdf import merge_candidates  # noqa: E402
+from download_pdf import _metadata_from, merge_candidates  # noqa: E402
 
 FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def test_openalex_oa_status_is_carried():
+    # Unpaywall is skipped without --email, so OpenAlex is the only source of
+    # oa_status in the default run; leaving it out blanked the manifest column.
+    openalex = {
+        "open_access": {"oa_status": "gold"},
+        "best_oa_location": {"license": "cc-by"},
+    }
+    assert _metadata_from(None, openalex) == {"license": "cc-by", "oa_status": "gold"}
+
+
+def test_unpaywall_status_wins_over_openalex():
+    unpaywall = {"oa_status": "hybrid", "best_oa_location": {"license": "cc-by"}}
+    openalex = {
+        "open_access": {"oa_status": "gold"},
+        "best_oa_location": {"license": "cc-by"},
+    }
+    assert _metadata_from(unpaywall, openalex)["oa_status"] == "hybrid"
 
 
 def test_merge_orders_sources_and_dedupes():

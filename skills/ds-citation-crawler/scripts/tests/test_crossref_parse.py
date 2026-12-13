@@ -55,6 +55,52 @@ def test_parse_returns_normalised_records():
     assert elsevier["license"] == ""
 
 
+def test_publisher_terms_licence_is_not_open_access():
+    # Crossref's `license` array also carries TDM/terms links; Wiley publishes
+    # one for subscription articles, so presence alone is not open access.
+    record = parse_crossref_response([{
+        "DOI": "10.1002/suco.202000103",
+        "title": ["Brick dust concrete"],
+        "license": [{"URL": "http://onlinelibrary.wiley.com/termsAndConditions#vor"}],
+    }])[0]
+    assert record["is_open_access"] is False
+    assert record["oa_status"] == "publisher-terms"
+    assert record["license"].startswith("http://onlinelibrary.wiley.com/")
+
+
+def test_creative_commons_licence_is_open_access():
+    record = parse_crossref_response([{
+        "DOI": "10.3390/su12010001",
+        "title": ["Teachers implementation"],
+        "license": [{"URL": "https://creativecommons.org/licenses/by/4.0/"}],
+    }])[0]
+    assert record["is_open_access"] is True
+    assert record["oa_status"] == "open"
+
+
+def test_no_licence_is_closed():
+    record = parse_crossref_response([{
+        "DOI": "10.1016/j.jclepro.2020.123456",
+        "title": ["Something"],
+    }])[0]
+    assert record["is_open_access"] is False
+    assert record["oa_status"] == "closed"
+    assert record["license"] == ""
+
+
+def test_open_licence_is_preferred_over_publisher_terms():
+    record = parse_crossref_response([{
+        "DOI": "10.1234/mixed",
+        "title": ["Mixed licences"],
+        "license": [
+            {"URL": "http://onlinelibrary.wiley.com/termsAndConditions#vor"},
+            {"URL": "https://creativecommons.org/licenses/by-nc/4.0/"},
+        ],
+    }])[0]
+    assert record["is_open_access"] is True
+    assert record["license"] == "https://creativecommons.org/licenses/by-nc/4.0/"
+
+
 def test_jats_markup_is_stripped_from_abstract():
     records = parse_crossref_response(_load())
     abstract = records[0]["abstract"]

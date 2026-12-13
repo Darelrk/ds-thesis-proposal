@@ -187,12 +187,22 @@ def merge_candidates(
 
 
 def _metadata_from(unpaywall: Optional[dict], openalex: Optional[dict]) -> dict[str, str]:
-    """Licence and OA status from the two sources that report them."""
+    """Licence and OA status from the two sources that report them.
+
+    Without ``--email`` Unpaywall is skipped, so OpenAlex must supply
+    ``oa_status`` as well; reading only its ``best_oa_location`` left the
+    manifest column permanently blank in the default run.
+    """
     up_best = (unpaywall or {}).get("best_oa_location") or {}
     oa_best = (openalex or {}).get("best_oa_location") or {}
+    oa_open = (openalex or {}).get("open_access") or {}
     return {
         "license": up_best.get("license") or oa_best.get("license") or "",
-        "oa_status": (unpaywall or {}).get("oa_status") or "",
+        "oa_status": (
+            (unpaywall or {}).get("oa_status")
+            or oa_open.get("oa_status")
+            or ""
+        ),
     }
 
 

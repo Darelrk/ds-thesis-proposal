@@ -123,6 +123,26 @@ def test_download_report_fills_licence_and_oa_status(tmp_path):
     assert kim["source"].endswith("pdf")
 
 
+def test_download_report_implies_open_access_when_bib_is_silent(tmp_path):
+    bib = tmp_path / "references.bib"
+    bib.write_text(BIB, encoding="utf-8")
+    (tmp_path / "_download_report.json").write_text(
+        json.dumps([{
+            "stem": "10.3390_app13106275",
+            "doi": "10.3390/app13106275",
+            "license": "cc-by",
+            "oa_status": "gold",
+            "status": "downloaded",
+        }]),
+        encoding="utf-8",
+    )
+    rows = build_rows(bib, tmp_path)
+    kim = next(row for row in rows if row["citekey"] == "Kim2023student")
+    # A PDF we could legally fetch is evidence of open access, even when the
+    # .bib itself carries no is_open_access field.
+    assert kim["is_open_access"] == "True"
+
+
 def test_malformed_download_report_is_ignored(tmp_path):
     bib = tmp_path / "references.bib"
     bib.write_text(BIB, encoding="utf-8")
