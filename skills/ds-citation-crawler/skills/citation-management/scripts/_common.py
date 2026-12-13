@@ -39,6 +39,19 @@ FIELD_ORDER = [
 # @string, @comment and @preamble are not bibliography entries.
 _NON_ENTRY_TYPES = {'string', 'comment', 'preamble'}
 
+# Fields holding prose, whose `& % # _` must be escaped for TeX. `doi` and
+# `url` are deliberately absent: escaping them would corrupt the identifier.
+PROSE_FIELDS = frozenset({
+    'author', 'editor', 'title', 'booktitle', 'journal', 'publisher',
+    'address', 'edition', 'series', 'school', 'institution', 'organization',
+    'howpublished', 'note', 'abstract',
+})
+
+_LATEX_SPECIALS = re.compile(r'(?<!\\)([&%#_])')
+_LATEX_REPLACEMENTS = {'&': r'\&', '%': r'\%', '#': r'\#', '_': r'\_'}
+# `_` inside inline math is a subscript, not a special character.
+_MATH_SPAN = re.compile(r'\$[^$]*\$')
+
 _FIELD_NAME = re.compile(r'\s*([A-Za-z][A-Za-z0-9_+:.-]*)\s*=\s*(.*)$', re.DOTALL)
 
 
@@ -192,6 +205,39 @@ def parse_bibtex_file(filepath: str) -> List[Dict]:
         return []
 
 
+def escape_latex(text: str) -> str:
+    """Escape `& % # _` in prose so a .bib compiles under LaTeX.
+
+    A raw `%` comments out the rest of the line, `&` breaks alignment, `_`
+    enters math mode and `#` is a macro parameter, so a title like
+    "R&D at 40%" would silently produce a broken bibliography. Text inside
+    inline math (``$...$``) is left alone, and characters already escaped are
+    skipped, which makes re-formatting an existing .bib safe.
+    """
+    if not text:
+        return ''
+
+    def escape_span(span: str) -> str:
+        return _LATEX_SPECIALS.sub(
+            lambda match: _LATEX_REPLACEMENTS[match.group(1)], span
+        )
+
+    parts: List[str] = []
+    cursor = 0
+    for math in _MATH_SPAN.finditer(text):
+        parts.append(escape_span(text[cursor:math.start()]))
+        parts.append(math.group(0))
+        cursor = math.end()
+    parts.append(escape_span(text[cursor:]))
+    return ''.join(parts)
+
+
+def _render_value(name: str, value: object) -> str:
+    """Stringify one field, escaping TeX specials only in prose fields."""
+    text = str(value)
+    return escape_latex(text) if name in PROSE_FIELDS else text
+
+
 def render_entry(entry_type: str, key: str, fields: Dict[str, str]) -> str:
     """Render one entry with fields in a stable order and aligned values.
 
@@ -202,10 +248,10 @@ def render_entry(entry_type: str, key: str, fields: Dict[str, str]) -> str:
     for name in FIELD_ORDER:
         value = fields.get(name)
         if value:
-            present[name] = str(value)
+            present[name] = _render_value(name, value)
     for name, value in fields.items():
         if name not in present and value:
-            present[name] = str(value)
+            present[name] = _render_value(name, value)
 
     if not present:
         return f'@{entry_type}{{{key},\n}}'

@@ -83,7 +83,8 @@ python skills/citation-management/scripts/search_openalex.py "query" --limit 20 
 # PubMed — biomedical only
 python skills/citation-management/scripts/search_pubmed.py "query" --limit 20
 
-# Google Scholar — needs scholarly + bibtexparser<2; Google often blocks it (zero results)
+# Google Scholar — needs scholarly + bibtexparser<2; a network block prints
+# "Blocked:" and exits 3, distinct from a query with no hits (exit 1)
 python skills/citation-management/scripts/search_google_scholar.py "query" --limit 10
 
 # DOI → BibTeX for a DOI you already have
@@ -110,7 +111,7 @@ Format as a ranked list with key metadata:
 2. ...
 ```
 
-Before pasting an exported `.bib` into LaTeX, run `python skills/citation-management/scripts/format_bibtex.py <file>.bib --rekey --deduplicate`: it normalises page ranges, DOI prefixes and author separators, rekeys colliding citation keys and removes duplicate entries, but it does not escape LaTeX special characters such as `&` or `%`.
+Before pasting an exported `.bib` into LaTeX, run `python skills/citation-management/scripts/format_bibtex.py <file>.bib --rekey --deduplicate`: it normalises page ranges, DOI prefixes and author separators, rekeys colliding citation keys, removes duplicate entries, and escapes `& % # _` in prose fields while leaving `doi`/`url` and `$math$` untouched.
 
 ### Step 6: Deep Dive (Optional)
 

@@ -26,9 +26,51 @@ from _common import (  # noqa: E402
 try:
     from scholarly import scholarly, ProxyGenerator
     SCHOLARLY_AVAILABLE = True
-except ImportError:
+    SCHOLARLY_IMPORT_ERROR = ''
+except ImportError as exc:
     SCHOLARLY_AVAILABLE = False
-    print('Warning: scholarly library not installed. Install with: uv pip install scholarly', file=sys.stderr)
+    SCHOLARLY_IMPORT_ERROR = str(exc)
+    print(f'Warning: scholarly library not usable ({exc})', file=sys.stderr)
+
+try:
+    import requests
+    REQUESTS_AVAILABLE = True
+except ImportError:
+    REQUESTS_AVAILABLE = False
+
+SCHOLAR_URL = 'https://scholar.google.com/scholar'
+# Google answers a block with HTTP 200 and a body with no result markers, so
+# the status code cannot tell "blocked" from "this query has no papers".
+_CAPTCHA_MARKERS = ('unusual traffic', 'captcha', 'not a robot', 'sorry/index')
+
+
+def classify_scholar_page(html: str) -> str:
+    """Classify a Scholar results page as ``ok``, ``captcha`` or ``empty``."""
+    lowered = (html or '').lower()
+    if 'gs_rt' in lowered:
+        return 'ok'
+    if any(marker in lowered for marker in _CAPTCHA_MARKERS):
+        return 'captcha'
+    if 'did not match any articles' in lowered:
+        return 'ok'
+    return 'empty'
+
+
+def _scholar_is_blocked(query: str) -> bool:
+    """Probe Scholar once to separate a network block from an empty query."""
+    if not REQUESTS_AVAILABLE:
+        return False
+    try:
+        response = requests.get(
+            SCHOLAR_URL,
+            params={'q': query},
+            timeout=20,
+            headers={'User-Agent': 'Mozilla/5.0 (compatible; citation-management)'},
+        )
+    except Exception:
+        return False
+    return classify_scholar_page(response.text) != 'ok'
+
 
 class GoogleScholarSearcher:
     """Search Google Scholar using scholarly library."""
@@ -220,10 +262,14 @@ def main():
         parser.error('--limit must be positive')
     
     if not SCHOLARLY_AVAILABLE:
-        print('\nError: scholarly library not installed', file=sys.stderr)
-        print('Install with: uv pip install scholarly', file=sys.stderr)
-        print('\nAlternatively, use PubMed search for biomedical literature:', file=sys.stderr)
-        print('  python search_pubmed.py "your query"', file=sys.stderr)
+        print('\nError: Google Scholar search is unavailable', file=sys.stderr)
+        print(f'  reason: {SCHOLARLY_IMPORT_ERROR}', file=sys.stderr)
+        print('  It needs scholarly plus bibtexparser<2:', file=sys.stderr)
+        print('    pip install scholarly "bibtexparser<2"', file=sys.stderr)
+        print('\nBundled alternatives that need no key:', file=sys.stderr)
+        print('  python search_crossref.py "your query"', file=sys.stderr)
+        print('  python search_openalex.py "your query"', file=sys.stderr)
+        print('  python search_pubmed.py "your query"   # biomedical', file=sys.stderr)
         sys.exit(1)
     
     # Search
@@ -237,6 +283,13 @@ def main():
     )
     
     if not results:
+        if _scholar_is_blocked(args.query):
+            print('Blocked: Google Scholar returned no result markup', file=sys.stderr)
+            print('  (captcha or empty page) -- this network is rate-limited,', file=sys.stderr)
+            print('  not out of papers. Retry later or use a bundled source:', file=sys.stderr)
+            print('  python search_crossref.py "your query" --limit 20', file=sys.stderr)
+            print('  python search_openalex.py "your query" --limit 20', file=sys.stderr)
+            sys.exit(3)
         print('No results found', file=sys.stderr)
         sys.exit(1)
     

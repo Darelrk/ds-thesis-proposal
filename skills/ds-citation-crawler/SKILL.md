@@ -37,7 +37,7 @@ Use Jina Reader (`curl -s "https://r.jina.ai/<URL>"`), `gh` CLI if installed, an
 | Datasets & software | `gh search repos "<query>"` (if `gh` installed) + license/version pages via Jina Reader |
 
 ### 3. Mandatory DOI & BibTeX Verification
-Resolve DOIs (`doi_to_bibtex.py`), extract metadata (`extract_metadata.py`), and validate via `python skills/citation-management/scripts/validate_citations.py <file.bib> --check-dois`. Keep genuinely undated docs as `n.d.` / `t.t.`. Before pasting a generated `.bib` into LaTeX, run `python skills/citation-management/scripts/format_bibtex.py <file.bib> --rekey --deduplicate`: it normalises page ranges, DOI prefixes and author separators, rekeys colliding citation keys and drops duplicate entries, but it does **not** escape LaTeX special characters (`&`, `%`), so escape those yourself.
+Resolve DOIs (`doi_to_bibtex.py`), extract metadata (`extract_metadata.py`), and validate via `python skills/citation-management/scripts/validate_citations.py <file.bib> --check-dois`. Keep genuinely undated docs as `n.d.` / `t.t.`. Before pasting a generated `.bib` into LaTeX, run `python skills/citation-management/scripts/format_bibtex.py <file.bib> --rekey --deduplicate`: it normalises page ranges, DOI prefixes and author separators, rekeys colliding citation keys and drops duplicate entries, and escapes `& % # _` in prose fields (titles, journals, authors) while leaving `doi`/`url` and `$math$` untouched.
 
 ### 4. Legal OA/SINTA PDF Download & Markdown Extraction
 Run `python scripts/download_pdf.py --bib references.bib -o literature_pdfs` (or `--doi` / `--url`).
