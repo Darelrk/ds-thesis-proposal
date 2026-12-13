@@ -21,15 +21,14 @@ Emit an explicit verdict—**`PASS`**, **`NEEDS REVISION`**, or **`BLOCKER`**—
 Build an explicit table: `RM | Tujuan | Bab 2 Theory/SOTA | Bab 3 Method/Variables | Evaluation Metrics & Tests`. Flag orphan items, mismatched target types (classification vs. regression), or missing models/XAI (e.g., RM asks for dominant factors without SHAP/XAI). Any break is a `BLOCKER`.
 
 ### 2. DS Rigor, Privacy & Pre-Research Guard
-- Flag data leakage (random splits on time-series/grouped data, pre-split `SMOTE`/scaling), missing baselines, missing statistical tests, and wrong metrics (e.g., Accuracy-only on imbalance).
-- Flag missing permits/licenses or **UU No. 27/2022 PDP** anonymization/IRB gaps on health or human data.
-- **Pre-Research BLOCKER:** Any unexecuted experimental outcomes (`MAE = 0.08`, `94.2%`) inside Bab 3 are an automatic `BLOCKER`.
+- Flag data leakage (random time-series/group splits, pre-split `SMOTE`/scaling), missing baselines, missing statistical tests, and wrong metrics (Accuracy-only on imbalance).
+- Flag missing permits or **UU No. 27/2022 PDP** anonymization/IRB gaps on health/human data.
+- **Pre-Research BLOCKER:** Any unexecuted outcomes (`MAE = 0.08`, `94.2%`) in Bab 3 trigger an automatic `BLOCKER`.
 
-### 3. Citation, Recency & Claim Faithfulness
-- Run `scripts/audit_citation_recency.py` (`--max-age 5`) plus `scripts/reviewer/` and `scripts/paper/` scripts whenever `.md`/`.bib` exist.
-- **5-Year Recency Gate:** Flag citations older than 5 years (`year < research_year - 5`) as `BLOCKER` (especially `Tabel 2.1`/`1.1`; `[SEMINAL >5TH]` needs a `<= 5`-year companion).
-- Enforce `references/sempro-rubric.md` Abstract-Only Overreach Matrix: flag `[ABSTRACT-ONLY]` overreach and unverified DOIs.
-- **No Naked Methods Gate:** Flag any named algorithm, technique, metric, or tool (`XGBoost`, `SMOTE`, `SHAP`) lacking explanation or verified citation (`BLOCKER` if missing).
+### 3. Citation, Recency & Faithfulness
+- Run `scripts/audit_citation_recency.py` (`--max-age 5`), `../ds-citation-crawler/scripts/retraction_check.py`, `scripts/reviewer/`, and `scripts/paper/` whenever `.md`/`.bib` exist.
+- **5-Year & Retraction Gate:** Flag `> 5`-year citations (`[SEMINAL >5TH]` needs a `<= 5`-year companion) and `retracted`/`disputed` DOIs as `BLOCKER`. Distinguish `UNVERIFIABLE` (unreachable index) from `FABRICATED` (404/title mismatch).
+- Enforce `references/sempro-rubric.md` Abstract-Only Overreach Matrix (`[ABSTRACT-ONLY]`) and **No Naked Methods** (every named method/metric/test explained + cited; `BLOCKER` if missing).
 
 ### 4. Template Compliance & Sempro Simulation
 - Enforce UMSU `Lampiran B` and `Tabel B.1` (`references/sempro-rubric.md`).

@@ -49,6 +49,12 @@ Every cited paper carries an implicit or explicit read-depth tag (`[FULL-TEXT]` 
 | **Baselines & Ablations** | Named baseline comparisons or headline metrics **verbatim** from the abstract. | Attributing undocumented baseline scores, intermediate table numbers, ablation drops, or statistical test p-values (`p < 0.05`) unseen in the abstract. |
 | **Limitations / Gap Proof** | Limitations explicitly acknowledged in the abstract. | Inventing methodological flaws (e.g., "their paper ignored normalization") without reading the full text. |
 
+### Source Verdict Discipline (`UNVERIFIABLE` vs. `FABRICATED` vs. `RETRACTED`)
+
+- **`RETRACTED` / `DISPUTED` (`BLOCKER`):** Run `../ds-citation-crawler/scripts/retraction_check.py --bib <file.bib>`. Any cited work flagged `retracted` or `disputed` must be removed or replaced unless explicitly critiqued as retracted literature.
+- **`UNVERIFIABLE` (`NEEDS REVISION`):** Crossref/OpenAlex/DataCite is unreachable (`timeout`, `HTTP 429/5xx`, unusable empty `200 {}`) or the document is an offline/non-DOI grey report (`[NEEDS VERIFICATION]`). **Never** label unreachable lookups as `FABRICATED`.
+- **`FABRICATED` / `MISMATCH` (`BLOCKER`):** DOI returns `HTTP 404` across Crossref/DataCite/doi.org or resolves to a completely different paper title (`doi_title_mismatch`).
+
 ---
 
 ## 4. Sempro Examiner Question Bank (*Dosen Penguji*)

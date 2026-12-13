@@ -45,6 +45,40 @@ VENUE_STANDARDS = {
 }
 
 
+_TYPO_TRANS = str.maketrans({
+    '\u2013': '-',
+    '\u2014': '-',
+    '\u2212': '-',
+    '\u2018': "'",
+    '\u2019': "'",
+    '\u201c': '"',
+    '\u201d': '"',
+})
+
+
+def normalize_title_text(title: Optional[str]) -> str:
+    """Normalize braces, typeset dashes, and smart quotes for title matching."""
+    if not isinstance(title, str):
+        return ''
+    cleaned = title.translate(_TYPO_TRANS).replace('{', '').replace('}', '').lower()
+    return ' '.join(re.findall(r'[a-z0-9]+', cleaned))
+
+
+def titles_match(bib_title: Optional[str], resolved_title: Optional[str]) -> bool:
+    """Compare BibTeX title vs resolved DOI title, tolerating punctuation/dashes."""
+    a = normalize_title_text(bib_title)
+    b = normalize_title_text(resolved_title)
+    if not a or not b:
+        return True  # Cannot reject if either side lacks a title
+    if a == b or a in b or b in a:
+        return True
+    ta, tb = set(a.split()), set(b.split())
+    overlap = len(ta & tb)
+    min_len = min(len(ta), len(tb))
+    jaccard = overlap / len(ta | tb) if (ta | tb) else 0.0
+    return (min_len > 0 and overlap / min_len >= 0.7) or jaccard >= 0.55
+
+
 class CitationValidator:
     """Validate BibTeX entries for errors and inconsistencies."""
 
@@ -214,6 +248,8 @@ class CitationValidator:
 
             if metadata_response.status_code == 200:
                 data = metadata_response.json()
+                if not isinstance(data, dict) or not data:
+                    return None, None
                 message = data.get('message', {})
                 if not isinstance(message, dict) or str(message.get('DOI', '')).lower() != doi.lower():
                     return None, None
@@ -429,7 +465,7 @@ class CitationValidator:
                             'entry': entry['key'],
                             'doi': doi,
                             'severity': 'medium',
-                            'message': f'Entry {entry["key"]}: DOI lookup inconclusive; retry or verify manually: {doi}'
+                            'message': f'Entry {entry["key"]}: UNVERIFIABLE (DOI index unavailable); retry or verify manually: {doi}'
                         })
                     elif is_valid is False:
                         doi_errors.append({
@@ -439,6 +475,18 @@ class CitationValidator:
                             'severity': 'high',
                             'message': f'Entry {entry["key"]}: DOI does not resolve: {doi}'
                         })
+                    elif metadata and metadata.get('title') and entry['fields'].get('title'):
+                        if not titles_match(entry['fields']['title'], metadata['title']):
+                            doi_errors.append({
+                                'type': 'doi_title_mismatch',
+                                'entry': entry['key'],
+                                'doi': doi,
+                                'severity': 'high',
+                                'message': (
+                                    f'Entry {entry["key"]}: DOI {doi} resolves to a different title '
+                                    f'({metadata["title"]!r}) than BibTeX title'
+                                )
+                            })
         
         all_errors.extend(doi_errors)
         

@@ -113,6 +113,10 @@ class OpenAlexSearcher:
         while len(results) < max_results:
             try:
                 response = self.session.get(API_URL, params=params, timeout=30)
+                status_code = getattr(response, 'status_code', 200)
+                if status_code == 429 or status_code >= 500:
+                    time.sleep(1.0)
+                    response = self.session.get(API_URL, params=params, timeout=30)
                 response.raise_for_status()
                 payload = response.json()
             except (requests.exceptions.RequestException, ValueError) as error:
@@ -123,13 +127,24 @@ class OpenAlexSearcher:
                     f'({type(error).__name__}); retry or narrow the query'
                 ) from None
 
+            if not isinstance(payload, dict) or not payload or ('error' in payload and len(payload) <= 2):
+                raise RuntimeError(
+                    f'OpenAlex returned an unusable empty/error 200 payload after {len(results)} records'
+                )
+            if not isinstance(payload.get('results'), list):
+                raise RuntimeError(
+                    f'OpenAlex response has invalid results list after {len(results)} records'
+                )
+
             if not reported_total:
-                total = payload.get('meta', {}).get('count', 0)
+                meta = payload.get('meta') if isinstance(payload.get('meta'), dict) else {}
+                total = meta.get('count', 0)
                 print(f'Found {total} results, retrieving up to {max_results}', file=sys.stderr)
                 reported_total = True
 
-            works = payload.get('results', [])
-            next_cursor = payload.get('meta', {}).get('next_cursor')
+            works = payload['results']
+            meta = payload.get('meta') if isinstance(payload.get('meta'), dict) else {}
+            next_cursor = meta.get('next_cursor')
             if next_cursor is not None and (
                 not isinstance(next_cursor, str) or next_cursor in seen_cursors
             ):
@@ -145,6 +160,11 @@ class OpenAlexSearcher:
                     )
                 break
             for work in works:
+                if not isinstance(work, dict):
+                    raise RuntimeError(
+                        f'OpenAlex search failed after {len(results)} records '
+                        '(non-object work item); retry or narrow the query'
+                    )
                 work_id = work.get('id')
                 if not isinstance(work_id, str) or not work_id or work_id in seen_work_ids:
                     raise RuntimeError(
@@ -169,11 +189,13 @@ class OpenAlexSearcher:
 
     def _normalise(self, work: Dict) -> Dict:
         """Flatten one OpenAlex work into this skill's metadata shape."""
-        authors = [
-            authorship.get('author', {}).get('display_name', '')
-            for authorship in work.get('authorships', [])
-        ]
-        authors = [name for name in authors if name]
+        authors = []
+        for authorship in work.get('authorships') or []:
+            if not isinstance(authorship, dict):
+                continue
+            author = authorship.get('author') or {}
+            if isinstance(author, dict) and author.get('display_name'):
+                authors.append(author['display_name'])
 
         location = work.get('primary_location') or {}
         source = location.get('source') or {}

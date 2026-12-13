@@ -188,6 +188,10 @@ def _get(session: requests.Session, url: str, params: Dict) -> requests.Response
                     ) from error
                 raise
             time.sleep(min(_retry_after(error.response), _RETRY_AFTER_CAP))
+        except requests.exceptions.RequestException as error:
+            if attempt:
+                raise RuntimeError(f"Crossref network error ({type(error).__name__}); retry later") from error
+            time.sleep(_RETRY_AFTER_DEFAULT)
     raise RuntimeError("Crossref request failed without a response")  # pragma: no cover
 
 
@@ -214,21 +218,27 @@ def parse_crossref_response(
     records: List[Dict] = []
     skipped = 0
     for item in items:
-        titles = item.get("title") or []
-        title = (titles[0] or "").strip() if titles else ""
-        doi = (item.get("DOI") or "").strip()
+        if not isinstance(item, dict):
+            skipped += 1
+            continue
+        raw_titles = item.get("title")
+        titles = raw_titles if isinstance(raw_titles, list) else ([raw_titles] if isinstance(raw_titles, str) else [])
+        title = (titles[0] if titles and isinstance(titles[0], str) else "").strip()
+        doi = (item.get("DOI") or "").strip() if isinstance(item.get("DOI"), str) else ""
         if not title or not doi:
             skipped += 1
             continue
 
-        containers = item.get("container-title") or []
+        raw_containers = item.get("container-title")
+        containers = raw_containers if isinstance(raw_containers, list) else []
+        journal = containers[0] if containers and isinstance(containers[0], str) else ""
         licence_urls = _licences(item)
         open_url = next((url for url in licence_urls if _is_open_licence(url)), "")
         records.append({
             "doi": doi,
             "title": title,
             "authors": _authors(item),
-            "journal": containers[0] if containers else "",
+            "journal": journal,
             "publisher": item.get("publisher") or "",
             "year": _year(item),
             "volume": item.get("volume") or "",
@@ -325,10 +335,19 @@ def search(query: str, limit: int = 50, email: str = "",
     with requests.Session() as session:
         session.headers.update({"User-Agent": USER_AGENT})
         response = _get(session, API_URL, params)
-    payload = response.json()
+    try:
+        payload = response.json()
+    except ValueError as error:
+        raise RuntimeError(f"Crossref returned invalid JSON ({error})") from error
 
-    message = payload.get("message") or {}
-    items = message.get("items") or []
+    if not isinstance(payload, dict) or not payload:
+        raise RuntimeError("Crossref returned an unusable empty/non-object 200 response")
+
+    message = payload.get("message")
+    if not isinstance(message, dict) or not isinstance(message.get("items"), list):
+        raise RuntimeError("Crossref response missing message.items list")
+
+    items = message["items"]
     total = int(message.get("total-results") or 0)
 
     stats: Dict[str, int] = {}
