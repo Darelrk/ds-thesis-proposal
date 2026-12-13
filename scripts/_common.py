@@ -9,8 +9,6 @@ import os
 import re
 import stat
 import tempfile
-from collections.abc import Iterable
-from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -70,38 +68,6 @@ def require_text(
     if len(normalized) > maximum:
         raise CliError(f"{label} is {len(normalized)} characters; limit is {maximum}")
     return normalized
-
-
-def bounded_strings(
-    values: Iterable[str],
-    label: str,
-    *,
-    maximum_items: int = 100,
-    maximum_length: int = MAX_SHORT_TEXT_CHARS,
-) -> list[str]:
-    """Validate a bounded sequence of strings."""
-
-    result = list(values)
-    if len(result) > maximum_items:
-        raise CliError(f"{label} has {len(result)} items; limit is {maximum_items}")
-    return [
-        require_text(
-            value,
-            f"{label}[{index}]",
-            maximum=maximum_length,
-        )
-        for index, value in enumerate(result)
-    ]
-
-
-def require_iso_date(value: str, label: str = "date") -> str:
-    """Validate an ISO calendar date without inventing a current date."""
-
-    try:
-        parsed = date.fromisoformat(value)
-    except (TypeError, ValueError) as exc:
-        raise CliError(f"{label} must be an ISO date (YYYY-MM-DD)") from exc
-    return parsed.isoformat()
 
 
 def finite_number(value: Any, label: str) -> float:

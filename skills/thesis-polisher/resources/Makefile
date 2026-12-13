@@ -44,7 +44,7 @@ reference-docx:
 	@command -v python3 >/dev/null 2>&1 || { echo "ERROR: python3 not found"; exit 1; }
 	@mkdir -p tmp
 	pandoc --print-default-data-file reference.docx > tmp/ref-default.docx
-	python3 scripts/make-reference-docx.py tmp/ref-default.docx reference.docx
+	python3 ../scripts/make-reference-docx.py tmp/ref-default.docx reference.docx
 	@rm -f tmp/ref-default.docx
 
 html:

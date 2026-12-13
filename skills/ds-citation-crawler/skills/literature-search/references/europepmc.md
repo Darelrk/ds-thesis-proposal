@@ -149,7 +149,7 @@ parentheses.
 | `AUTH` | Author name | `AUTH:"Doudna J"` |
 | `TITLE` | Title | `TITLE:"gene editing"` |
 | `ABSTRACT` | Abstract | `ABSTRACT:organoid` |
-| `PUB_YEAR` | Publication year | `PUB_YEAR:2023`, `PUB_YEAR:[2020 TO 2024]` |
+| `PUB_YEAR` | Publication year | `PUB_YEAR:2023`, `PUB_YEAR:[2021 TO 2026]` |
 | `HAS_FT` | Full text indexed | `HAS_FT:Y` |
 | `OPEN_ACCESS` | Open access | `OPEN_ACCESS:Y` |
 | `IN_EPMC` | Full text hosted in Europe PMC | `IN_EPMC:Y` |

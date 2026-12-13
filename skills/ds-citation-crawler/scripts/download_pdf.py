@@ -16,7 +16,6 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 import threading
 import time
 import xml.etree.ElementTree as ET
@@ -453,17 +452,6 @@ def discover_oa_candidates_detailed(
             candidates.append({"url": extra_url, "license": "", "source": "landing"})
 
     return candidates, metadata, source_diag
-
-
-def discover_oa_candidates(
-    session: requests.Session,
-    doi: Optional[str],
-    url: Optional[str],
-    email: Optional[str],
-) -> tuple[list[dict[str, str]], dict[str, str]]:
-    """Collect candidate OA PDF URLs and metadata without bypassing paywalls."""
-    candidates, metadata, _ = discover_oa_candidates_detailed(session, doi, url, email)
-    return candidates, metadata
 
 
 def attempt_download_pdf(

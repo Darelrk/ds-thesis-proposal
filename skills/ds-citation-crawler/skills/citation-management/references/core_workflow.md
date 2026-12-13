@@ -25,7 +25,7 @@ python scripts/search_google_scholar.py "CRISPR gene editing" \
 
 # Search with year filter
 python scripts/search_google_scholar.py "machine learning protein folding" \
-  --year-start 2020 \
+  --year-start 2021 \
   --year-end 2024 \
   --limit 100 \
   --output ml_proteins.json
@@ -60,7 +60,7 @@ python scripts/search_pubmed.py "Alzheimer's disease treatment" \
 # Search with MeSH terms and filters
 python scripts/search_pubmed.py \
   --query '"Alzheimer Disease"[MeSH] AND "Drug Therapy"[MeSH]' \
-  --date-start 2020 \
+  --date-start 2021 \
   --date-end 2024 \
   --publication-types "Clinical Trial,Review" \
   --output alzheimers_trials.json
@@ -70,7 +70,7 @@ python scripts/search_pubmed.py \
 - Use MeSH terms: `"Diabetes Mellitus"[MeSH]`
 - Field tags: `"cancer"[Title]`, `"Smith J"[Author]`
 - Boolean operators: `AND`, `OR`, `NOT`
-- Date filters: `2020:2024[Publication Date]`
+- Date filters: `2021:2026[Publication Date]`
 - Publication types: `"Review"[Publication Type]`
 - Combine with E-utilities API for automation
 
@@ -478,7 +478,7 @@ Complete workflow for creating a bibliography:
 # 1. Search for papers on your topic
 python scripts/search_pubmed.py \
   '"CRISPR-Cas Systems"[MeSH] AND "Gene Editing"[MeSH]' \
-  --date-start 2020 \
+  --date-start 2021 \
   --limit 200 \
   --output crispr_papers.json
 

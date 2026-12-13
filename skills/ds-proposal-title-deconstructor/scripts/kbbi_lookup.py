@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """KBBI lexical & kata baku lookup helper for ds-proposal-title-deconstructor.
 
-Queries kbbi.web.id (with kbbi.kemdikbud.go.id fallback) to retrieve verified
-KBBI definitions for Indonesian words in a thesis title and flag common
-non-baku variants (e.g., analisa -> analisis, resiko -> risiko).
+Queries kbbi.web.id to retrieve verified KBBI definitions for Indonesian words
+in a thesis title and flag common non-baku variants (e.g., analisa -> analisis).
 """
 from __future__ import annotations
 
@@ -11,7 +10,6 @@ import argparse
 import html
 import json
 import re
-import sys
 from typing import Optional
 
 import requests
@@ -82,30 +80,6 @@ def fetch_kbbi_web_id(session: requests.Session, word: str) -> Optional[dict]:
         return None
 
 
-def fetch_kbbi_kemdikbud(session: requests.Session, word: str) -> Optional[dict]:
-    """Fallback lookup on kbbi.kemdikbud.go.id/entri/<word>."""
-    url = f"https://kbbi.kemdikbud.go.id/entri/{word.lower()}"
-    try:
-        resp = session.get(url, timeout=TIMEOUT)
-        if resp.status_code != 200:
-            return None
-        m = re.search(r"<ol[^>]*>(.*?)</ol>|<ul[^>]*class=[\"']adjusted-par[\"'][^>]*>(.*?)</ul>", resp.text, re.S | re.I)
-        if not m:
-            return None
-        cleaned = strip_html(m.group(1) or m.group(2) or "")
-        if not cleaned:
-            return None
-        return {
-            "word": word,
-            "status": "found",
-            "source": url,
-            "baku_suggestion": COMMON_NON_BAKU.get(word.lower()),
-            "definition": cleaned[:500],
-        }
-    except Exception:
-        return None
-
-
 def extract_candidate_words(title: str) -> list[str]:
     """Extract lowercase Indonesian/candidate tokens from a thesis title."""
     tokens = re.findall(r"[A-Za-zÀ-ÿ-]+", title)
@@ -146,7 +120,7 @@ def lookup_words(words: list[str]) -> list[dict]:
         rec = None
         matched_term = w
         for cand in stem_candidates(w):
-            rec = fetch_kbbi_web_id(session, cand) or fetch_kbbi_kemdikbud(session, cand)
+            rec = fetch_kbbi_web_id(session, cand)
             if rec:
                 matched_term = cand
                 break

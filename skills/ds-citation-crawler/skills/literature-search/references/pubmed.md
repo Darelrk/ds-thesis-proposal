@@ -106,7 +106,7 @@ For `cmd=neighbor_score`, read `linksets[].linksetdbs[].links[]` objects with `i
 
 - **Field tags:** `aspirin[TI]` (title), `Smith J[AU]` (author), `Nature[TA]` (journal), `neoplasms[MH]` (MeSH heading)
 - **Boolean:** `CRISPR AND (therapy OR treatment)`
-- **Date range:** `2020/01/01:2024/12/31[PDAT]`
+- **Date range:** `2021/01/01:2026/12/31[PDAT]`
 - **Publication type:** `review[PT]`, `clinical trial[PT]`
 - **Organism:** `humans[MH]`, `mice[MH]`
 

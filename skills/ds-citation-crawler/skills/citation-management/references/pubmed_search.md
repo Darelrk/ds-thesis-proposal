@@ -155,7 +155,7 @@ treatment[Title/Abstract]        # In title or abstract
 **Publication Date**:
 ```
 2023[Publication Date]
-2020:2024[Publication Date]      # Date range
+2021:2026[Publication Date]      # Date range
 2023/01/01:2023/12/31[Publication Date]
 ```
 
@@ -250,7 +250,7 @@ Use parentheses for complex logic:
 (diabetes OR "diabetes mellitus") AND (treatment OR therapy)
 
 ("CRISPR" OR "gene editing") AND ("therapeutic" OR "therapy") 
-  AND 2020:2024[Publication Date]
+  AND 2021:2026[Publication Date]
 
 (cancer OR neoplasm) AND (immunotherapy OR "immune checkpoint inhibitor") 
   AND ("clinical trial"[Publication Type] OR "randomized controlled trial"[Publication Type])
@@ -283,7 +283,7 @@ Use parentheses for complex logic:
 #1: "Diabetes Mellitus, Type 2"[MeSH]
 #2: "Metformin"[MeSH]
 #3: "Clinical Trial"[Publication Type]
-#4: 2020:2024[Publication Date]
+#4: 2021:2026[Publication Date]
 #5: #1 AND #2 AND #3 AND #4
 ```
 
@@ -552,7 +552,7 @@ AND humans[MeSH Terms]
 "Alzheimer Disease"[MeSH] 
   AND ("Clinical Trial"[Publication Type] 
        OR "Randomized Controlled Trial"[Publication Type])
-  AND 2020:2024[Publication Date]
+  AND 2021:2026[Publication Date]
 
 # Specific drug trials
 "Metformin"[MeSH] 
@@ -591,7 +591,7 @@ cancer immunotherapy
 
 ```
 # Specific author's recent work
-"Doudna JA"[Author] AND 2020:2024[Publication Date]
+"Doudna JA"[Author] AND 2021:2026[Publication Date]
 
 # Author + topic
 "Church GM"[Author] AND "synthetic biology"[Title/Abstract]
@@ -608,7 +608,7 @@ cancer immunotherapy
 # RCTs only
 cancer immunotherapy 
   AND "Randomized Controlled Trial"[Publication Type]
-  AND 2020:2024[Publication Date]
+  AND 2021:2026[Publication Date]
 ```
 
 ## Script Integration
@@ -633,7 +633,7 @@ python scripts/search_pubmed.py \
 **Date range filter**:
 ```bash
 python scripts/search_pubmed.py "CRISPR" \
-  --date-start 2020-01-01 \
+  --date-start 2021-01-01 \
   --date-end 2024-12-31 \
   --limit 200
 ```
@@ -731,7 +731,7 @@ python scripts/extract_metadata.py \
      AND "Clinical Trial"[Publication Type]
    
    # Step 5: Add date range
-   ... AND 2020:2024[Publication Date]
+   ... AND 2021:2026[Publication Date]
    ```
 
 ### Optimizing Results

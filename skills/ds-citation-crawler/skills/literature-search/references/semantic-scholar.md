@@ -51,7 +51,7 @@ GET /graph/v1/paper/search?query={text}&fields={fields}&offset={n}&limit={n}
 | `fields` | paperId,title | Comma-separated |
 | `offset` | 0 | Pagination start |
 | `limit` | 100 | Max 100 |
-| `year` | -- | `2019` or `2016-2020` |
+| `year` | -- | `2024` or `2021-2026` |
 | `publicationDateOrYear` | -- | `YYYY-MM-DD:YYYY-MM-DD` |
 | `fieldsOfStudy` | -- | e.g., `Computer Science,Medicine` |
 | `publicationTypes` | -- | e.g., `JournalArticle,Conference` |

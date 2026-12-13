@@ -31,7 +31,7 @@ python scripts/search_openalex.py "quantum computing"
 
 # Most-cited work in a window
 python scripts/search_openalex.py "quantum computing" \
-  --year-start 2020 \
+  --year-start 2021 \
   --year-end 2024 \
   --limit 100 \
   --sort-by citations \
@@ -65,7 +65,7 @@ python scripts/search_google_scholar.py "quantum computing"
 
 # Advanced search with filters
 python scripts/search_google_scholar.py "quantum computing" \
-  --year-start 2020 \
+  --year-start 2021 \
   --year-end 2024 \
   --limit 100 \
   --sort-by citations \
@@ -101,7 +101,7 @@ python scripts/search_pubmed.py "CRISPR gene editing"
 # Complex query with filters
 python scripts/search_pubmed.py \
   --query '"CRISPR-Cas Systems"[MeSH] AND "therapeutic"[Title/Abstract]' \
-  --date-start 2020-01-01 \
+  --date-start 2021-01-01 \
   --date-end 2024-12-31 \
   --publication-types "Clinical Trial,Review" \
   --limit 200 \

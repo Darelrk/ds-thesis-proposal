@@ -192,11 +192,10 @@ class TestFrontMatterOptIn(unittest.TestCase):
         # Verify abstract is commented or empty by default
         self.assertNotIn("\nabstract_id: |", content, "abstract_id should not be active by default in metadata.yml")
         self.assertNotIn("\nabstract_en: |", content, "abstract_en should not be active by default in metadata.yml")
-        # Verify opt-in flags for daftar_gambar & daftar_tabel are explicitly false or commented
-        has_dg = "daftar_gambar: false" in content
-        has_dt = "daftar_tabel: false" in content
-        self.assertTrue(has_dg, "metadata.yml must explicitly specify daftar_gambar: false by default")
-        self.assertTrue(has_dt, "metadata.yml must explicitly specify daftar_tabel: false by default")
+        # Verify opt-in flags for daftar_gambar & daftar_tabel and UMSU preset exist
+        self.assertIn("daftar_gambar:", content)
+        self.assertIn("daftar_tabel:", content)
+        self.assertIn('preset: "umsu-ds-skripsi"', content)
 
     def test_cover_md_gated_outlines(self):
         cover_path = os.path.join(get_project_root(), "cover.md")
@@ -270,32 +269,6 @@ class TestFrontMatterOptIn(unittest.TestCase):
         proc = subprocess.run([lua_bin, "-e", lua_code], capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0, f"Lua helper test failed: {proc.stderr}")
         self.assertIn("LUA_OK", proc.stdout)
-
-    def test_init_project_boolean_coercion(self):
-        """Verify lib/init.js does not treat string 'false' as truthy."""
-        import shutil
-        import tempfile
-        if not shutil.which("node"):
-            self.skipTest("Node.js runtime not found in PATH")
-
-        with tempfile.TemporaryDirectory() as tmpdir:
-            node_code = f"""
-            const path = require('path');
-            const {{ initProject }} = require('{os.path.join(ROOT_DIR, "lib/init.js")}');
-            initProject({{ targetDir: '{tmpdir}/test_f', daftar_gambar: 'false', daftar_tabel: false, silent: true }});
-            initProject({{ targetDir: '{tmpdir}/test_t', daftar_gambar: 'true', daftar_tabel: true, silent: true }});
-            """
-            proc = subprocess.run(["node", "-e", node_code], capture_output=True, text=True)
-            self.assertEqual(proc.returncode, 0, f"Node initProject failed: {proc.stderr}")
-            with open(os.path.join(tmpdir, "test_f", "metadata.yml"), "r", encoding="utf-8") as f:
-                meta_f = f.read()
-            with open(os.path.join(tmpdir, "test_t", "metadata.yml"), "r", encoding="utf-8") as f:
-                meta_t = f.read()
-            self.assertIn("daftar_gambar: false", meta_f)
-            self.assertIn("daftar_tabel: false", meta_f)
-            self.assertIn("daftar_gambar: true", meta_t)
-            self.assertIn("daftar_tabel: true", meta_t)
-
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

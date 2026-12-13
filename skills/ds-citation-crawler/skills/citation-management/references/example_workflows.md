@@ -10,12 +10,12 @@ list of DOIs, cleaning an existing BibTeX file, and finding and citing seminal p
 ```bash
 # Step 1: Find key papers on your topic
 python scripts/search_google_scholar.py "transformer neural networks" \
-  --year-start 2017 \
+  --year-start 2021 \
   --limit 50 \
   --output transformers_gs.json
 
 python scripts/search_pubmed.py "deep learning medical imaging" \
-  --date-start 2020 \
+  --date-start 2021 \
   --limit 50 \
   --output medical_dl_pm.json
 
@@ -108,7 +108,7 @@ cat final_validation.json
 ```bash
 # Find highly cited papers on a topic
 python scripts/search_google_scholar.py "AlphaFold protein structure" \
-  --year-start 2020 \
+  --year-start 2021 \
   --year-end 2024 \
   --sort-by citations \
   --limit 20 \

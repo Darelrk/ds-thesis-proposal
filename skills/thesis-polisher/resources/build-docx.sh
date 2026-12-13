@@ -30,7 +30,9 @@ trap 'rm -rf "$TMPDIR"' EXIT
 FALLBACK_DIRS=(
   "$OUTDIR"
   "$DIR"
+  "$(dirname "$DIR")"
   "$HOME/.agents/skills/ds-thesis-proposal/skills/thesis-polisher/resources"
+  "$HOME/.agents/skills/ds-thesis-proposal/skills/thesis-polisher"
 )
 
 copy_asset() {

@@ -48,7 +48,7 @@ function Show-Help {
     Write-Host "  .\laporan.ps1 build"
     Write-Host "  .\laporan.ps1 stats"
     Write-Host "  .\laporan.ps1 preset list"
-    Write-Host "  .\laporan.ps1 preset apply itb-ta"
+    Write-Host "  .\laporan.ps1 preset apply umsu-ds-skripsi"
 }
 
 function Cmd-Check {

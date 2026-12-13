@@ -61,7 +61,7 @@ https://api.core.ac.uk/v3/search/works/?q=CRISPR+gene+therapy&limit=10
 |----------|---------|-------------|
 | AND | `title:"AI" AND authors:"Smith"` | Both conditions |
 | OR | `title:"AI" OR fullText:"Deep Learning"` | Either condition |
-| Grouping | `(title:"AI" OR title:"ML") AND yearPublished>"2020"` | Precedence |
+| Grouping | `(title:"AI" OR title:"ML") AND yearPublished>"2021"` | Precedence |
 | Field lookup | `title:"Machine Learning"` | Search specific field |
 | Range | `yearPublished>2018` | Numeric comparison |
 | Exists | `_exists_:fullText` | Field must exist |
