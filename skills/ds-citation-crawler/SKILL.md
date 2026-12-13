@@ -24,29 +24,28 @@ Never guess DOIs, years, or findings from memory, never cite `> 5`-year empirica
 ## Workflow
 
 ### 1. Check Available Channels First
-Use Jina Reader (`curl -s "https://r.jina.ai/<URL>"`), `gh` CLI if installed, and scripts in `skills/citation-management/scripts/` + `skills/literature-search/scripts/`. If offline, output `[NEEDS VERIFICATION]` templates.
+Run `python scripts/check_crawl_routes.py` (`--online` to probe live hosts) and review `references/crawl-routes-status.md`. Never scrape blocked portals (`sinta.kemdiktisaintek.go.id` HTTP 403, `*.kemdikbud.go.id` dead, `scholar.google.com` CAPTCHA, `sciencedirect`/`wiley`/`tandfonline` Cloudflare, `ieeexplore` AWS WAF). If offline, output `[NEEDS VERIFICATION]`.
 
 ### 2. Dual-Track Discovery (Max 3 Queries per Bucket)
 
 | Target Source | Primary Tooling |
 |---|---|
-| International ML/DS papers | `python skills/citation-management/scripts/search_openalex.py "<query>" --year-start <research_year-5> --limit 15 --format bibtex` and `skills/literature-search/scripts/` (`arxiv_atom.py`, `openalex_abstract.py`) |
-| International journals | `search_crossref.py` (breadth) + `search_openalex.py` (citations/OA) |
-| Indonesian SINTA journals | `search_garuda.py`, then `download_pdf.py --url <pdf_url>` |
-| Indonesian SINTA/Garuda & official reports | Jina Reader (`curl -s "https://r.jina.ai/<garuda-or-ojs-search-url>"`) for SINTA/Garuda/OJS pages; `python skills/citation-management/scripts/search_google_scholar.py "<query>" --year-start <research_year-5> --limit 15` when `scholarly` + `bibtexparser<2` are installed and Google is not blocking (never bypass paywalls/CAPTCHAs) |
-| Datasets & software | `gh search repos "<query>"` (if `gh` installed) + license/version pages via Jina Reader |
+| International ML/DS papers | `python skills/citation-management/scripts/search_crossref.py "<q>" --year-start <research_year-5> --format bibtex` + `search_openalex.py` |
+| Indonesian SINTA journals | `python skills/literature-search/scripts/search_garuda.py "<q>" --year-start <research_year-5>` (do **not** crawl SINTA `403` directly) |
+| Official reports & datasets | Jina Reader (`curl -s "https://r.jina.ai/<bps-ojk-bi-url>"`) + `gh search repos "<q>"` |
 
-### 3. Mandatory DOI & BibTeX Verification
-Resolve DOIs (`doi_to_bibtex.py`), extract metadata (`extract_metadata.py`), and validate via `python skills/citation-management/scripts/validate_citations.py <file.bib> --check-dois`. Keep genuinely undated docs as `n.d.` / `t.t.`. Before pasting a generated `.bib` into LaTeX, run `python skills/citation-management/scripts/format_bibtex.py <file.bib> --rekey --deduplicate`: it normalises page ranges, DOI prefixes and author separators, rekeys colliding citation keys and drops duplicate entries, and escapes `& % # _` in prose fields (titles, journals, authors) while leaving `doi`/`url` and `$math$` untouched.
+### 3. Verify DOIs, Format & Retractions
+1. Resolve/validate DOIs (`doi_to_bibtex.py`, `validate_citations.py <file.bib> --check-dois`) and clean LaTeX (`format_bibtex.py <file.bib> --rekey --deduplicate`).
+2. Check retractions via `python scripts/retraction_check.py --bib <file.bib>` (flags `retracted`/`disputed`, preserves `unknown`).
 
-### 4. Legal OA/SINTA PDF Download & Markdown Extraction
-Run `python scripts/download_pdf.py --bib references.bib -o literature_pdfs` (or `--doi` / `--url`).
-- Downloads legal OA/arXiv/SINTA-OJS PDFs (`%PDF` validated) to `literature_pdfs/<stem>.pdf` and extracts full text to `literature_pdfs/extracted/<stem>.md`, where `<stem>` is `safe_stem(label)` — the DOI for `--doi` targets, the citekey for `--bib` entries.
-- If `oa_not_found_or_paywalled`, run **1 replacement search** for comparable Open-Access papers (`search_openalex.py`); if retained without PDF, tag `[ABSTRACT-ONLY]` and restrict claims strictly to the abstract. (Use `skills/paper-fulltext-harvest/` only if user supplies institutional TDM keys.)
-- Run `python scripts/build_literature_manifest.py --bib references.bib --pdf-dir literature_pdfs` so `Tabel 2.1` reads from the manifest instead of being filled by hand.
+### 4. Legal OA/OJS PDF Download & Manifest
+Run `python scripts/download_pdf.py --bib references.bib -o literature_pdfs --email <your-email>` (sets Unpaywall access; avoids silent `422` skip).
+- Saves legal OA PDFs to `literature_pdfs/<stem>.pdf` and extracted Markdown to `literature_pdfs/extracted/<stem>.md`.
+- Failed targets record exact `blocked_reason`, `source_diagnostics`, and `attempts` in `_download_report.json`; run **1** OA replacement search or tag `[ABSTRACT-ONLY]`. (Use `skills/paper-fulltext-harvest/` only with institutional TDM keys.)
+- Run `python scripts/build_literature_manifest.py --bib references.bib --pdf-dir literature_pdfs` to feed `Tabel 2.1`.
 
 ### 5. SOTA Matrix Output (`Tabel 2.1`)
-Follow `skills/paper-reading/SKILL.md` and `skills/related-work-survey/SKILL.md`. Deliver verified `.bib`, `Tabel 2.1` (`Penulis (Tahun) | Data/Objek | Metode & Evaluasi | Temuan & Kelemahan`), PDF/Markdown paths, and read-depth log (`[FULL-TEXT]`, `[ABSTRACT-ONLY]`, `[STATIC-CODE]`).
+Follow `skills/paper-reading/SKILL.md` and `skills/related-work-survey/SKILL.md`. Deliver verified `.bib`, `Tabel 2.1`, manifest CSV/JSON, PDF/Markdown paths, and read-depth log (`[FULL-TEXT]`, `[ABSTRACT-ONLY]`, `[STATIC-CODE]`).
 
 ## Red Flags — STOP
 

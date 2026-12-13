@@ -110,15 +110,83 @@ def get_with_retry(
     raise RuntimeError(f"GET {url} failed without a response")
 
 
-def fetch_json(session: requests.Session, url: str, params: Optional[dict] = None) -> Optional[dict]:
-    """Perform a polite GET request returning parsed JSON or None on failure."""
+def classify_http_failure(
+    status_code: Optional[int],
+    headers: Optional[dict],
+    body: bytes | str = b"",
+) -> str:
+    """Classify an unsuccessful HTTP/PDF attempt without bypassing controls."""
+    hdrs = {str(k).lower(): str(v).lower() for k, v in (headers or {}).items()}
+    if isinstance(body, bytes):
+        text = body[:8192].decode("utf-8", errors="ignore").lower()
+    else:
+        text = (body or "")[:8192].lower()
+
+    if status_code == 429:
+        return "rate_limited_429"
+    if "cf-mitigated" in hdrs or (
+        "cloudflare" in text and ("just a moment" in text or "attention required" in text or status_code == 403)
+    ):
+        return "waf_cloudflare"
+    if (
+        "x-amzn-waf-action" in hdrs
+        or "aws-waf" in str(hdrs)
+        or "awswaf" in text
+        or (status_code == 202 and ("challenge" in text or not text.strip()))
+    ):
+        return "waf_aws"
+    if any(marker in text for marker in ("are you a robot", "captcha", "unusual traffic", "sorry/index")):
+        return "captcha"
+    if status_code in (401, 402, 451) or any(
+        marker in text for marker in ("sign in to purchase", "institutional sign in", "purchase full text", "subscribe to access", "paywall")
+    ):
+        return "paywall_or_login"
+    if status_code == 403 or "access denied" in text:
+        return "http_403_access_denied"
+    if status_code in (404, 410):
+        return "not_found"
+    if status_code == 422:
+        return "auth_or_param_required_422"
+    if status_code is not None and 500 <= status_code < 600:
+        return "server_error_5xx"
+    if status_code == 200:
+        return "not_pdf"
+    return f"http_{status_code}" if status_code is not None else "network_error"
+
+
+def fetch_json_with_status(
+    session: requests.Session,
+    url: str,
+    params: Optional[dict] = None,
+) -> tuple[Optional[dict], str]:
+    """Perform a polite GET request returning ``(payload, diagnostic_status)``.
+
+    Rejects unusable HTTP 200 bodies (non-dict, empty ``{}``, or ``{"error": ...}``)
+    so silent API errors are reported instead of treated as missing papers.
+    """
     try:
         resp = get_with_retry(session, url, params=params)
-        if resp.status_code == 200:
-            return resp.json()
     except Exception:
-        return None
-    return None
+        return None, "network_error"
+    if resp.status_code == 429:
+        return None, "rate_limited_429"
+    if resp.status_code == 404:
+        return None, "not_found"
+    if resp.status_code != 200:
+        return None, classify_http_failure(resp.status_code, getattr(resp, "headers", {}), getattr(resp, "content", b""))
+    try:
+        data = resp.json()
+    except Exception:
+        return None, "unusable_200"
+    if not isinstance(data, dict) or not data or ("error" in data and len(data) <= 2):
+        return None, "unusable_200"
+    return data, "ok"
+
+
+def fetch_json(session: requests.Session, url: str, params: Optional[dict] = None) -> Optional[dict]:
+    """Perform a polite GET request returning parsed JSON or None on failure."""
+    data, _ = fetch_json_with_status(session, url, params=params)
+    return data
 
 
 def extract_html_pdf_links(session: requests.Session, page_url: str) -> list[str]:
@@ -228,34 +296,38 @@ def resolve_oa_metadata(
     return _metadata_from(unpaywall, openalex)
 
 
-def discover_oa_candidates(
+def discover_oa_candidates_detailed(
     session: requests.Session,
     doi: Optional[str],
     url: Optional[str],
     email: Optional[str],
-) -> tuple[list[dict[str, str]], dict[str, str]]:
-    """Collect candidate OA PDF URLs and metadata without bypassing paywalls.
-
-    Returns ``(candidates, metadata)`` where candidates merge Unpaywall,
-    OpenAlex, Semantic Scholar, and Crossref, followed by arXiv/landing-page
-    discoveries. Metadata carries the best known ``license`` and ``oa_status``.
-    """
+) -> tuple[list[dict[str, str]], dict[str, str], dict[str, str]]:
+    """Collect OA candidates, metadata, and per-source diagnostics."""
     unpaywall: Optional[dict] = None
     openalex: Optional[dict] = None
     semantic_scholar: Optional[dict] = None
     crossref: Optional[dict] = None
+    source_diag: dict[str, str] = {}
 
     if doi:
         clean_doi = normalize_doi(doi)
         if email:
-            unpaywall = fetch_json(session, f"https://api.unpaywall.org/v2/{clean_doi}", {"email": email})
-        openalex = fetch_json(session, f"https://api.openalex.org/works/https://doi.org/{clean_doi}")
-        semantic_scholar = fetch_json(
+            unpaywall, source_diag["unpaywall"] = fetch_json_with_status(
+                session, f"https://api.unpaywall.org/v2/{clean_doi}", {"email": email}
+            )
+        else:
+            source_diag["unpaywall"] = "skipped_no_email"
+        openalex, source_diag["openalex"] = fetch_json_with_status(
+            session, f"https://api.openalex.org/works/https://doi.org/{clean_doi}"
+        )
+        semantic_scholar, source_diag["semantic_scholar"] = fetch_json_with_status(
             session,
             f"https://api.semanticscholar.org/graph/v1/paper/DOI:{clean_doi}",
             {"fields": "openAccessPdf,externalIds,isOpenAccess"},
         )
-        crossref = fetch_json(session, f"https://api.crossref.org/works/{clean_doi}")
+        crossref, source_diag["crossref"] = fetch_json_with_status(
+            session, f"https://api.crossref.org/works/{clean_doi}"
+        )
         if not url and crossref:
             msg = crossref.get("message") or {}
             if msg.get("URL"):
@@ -299,23 +371,50 @@ def discover_oa_candidates(
             seen.add(extra_url)
             candidates.append({"url": extra_url, "license": "", "source": "landing"})
 
+    return candidates, metadata, source_diag
+
+
+def discover_oa_candidates(
+    session: requests.Session,
+    doi: Optional[str],
+    url: Optional[str],
+    email: Optional[str],
+) -> tuple[list[dict[str, str]], dict[str, str]]:
+    """Collect candidate OA PDF URLs and metadata without bypassing paywalls."""
+    candidates, metadata, _ = discover_oa_candidates_detailed(session, doi, url, email)
     return candidates, metadata
+
+
+def attempt_download_pdf(
+    session: requests.Session,
+    pdf_url: str,
+    target_path: Path,
+) -> tuple[bool, dict]:
+    """Download URL, validate %PDF, and return ``(ok, attempt_diagnostic)``."""
+    try:
+        resp = get_with_retry(session, pdf_url, allow_redirects=True)
+    except Exception as exc:
+        return False, {"url": pdf_url, "http_status": None, "reason": f"network_error:{type(exc).__name__}"}
+
+    code = resp.status_code
+    data = getattr(resp, "content", b"") or b""
+    hdrs = getattr(resp, "headers", {}) or {}
+    if code != 200:
+        return False, {"url": pdf_url, "http_status": code, "reason": classify_http_failure(code, hdrs, data)}
+    if data[:4] != b"%PDF":
+        return False, {"url": pdf_url, "http_status": code, "reason": classify_http_failure(code, hdrs, data)}
+    if len(data) < MIN_PDF_BYTES:
+        return False, {"url": pdf_url, "http_status": code, "reason": "pdf_too_small"}
+
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    target_path.write_bytes(data)
+    return True, {"url": pdf_url, "http_status": code, "reason": "pdf_ok"}
 
 
 def try_download_pdf(session: requests.Session, pdf_url: str, target_path: Path) -> bool:
     """Download URL and validate %PDF header and minimum file size."""
-    try:
-        resp = get_with_retry(session, pdf_url, allow_redirects=True)
-        if resp.status_code != 200:
-            return False
-        data = resp.content
-        if len(data) < MIN_PDF_BYTES or data[:4] != b"%PDF":
-            return False
-        target_path.parent.mkdir(parents=True, exist_ok=True)
-        target_path.write_bytes(data)
-        return True
-    except Exception:
-        return False
+    ok, _ = attempt_download_pdf(session, pdf_url, target_path)
+    return ok
 
 
 def _extract_pages_text(pdf_path: Path) -> tuple[str, list[str]]:
@@ -523,6 +622,31 @@ def _build_session() -> requests.Session:
     return session
 
 
+_BLOCK_PRIORITY = (
+    "waf_cloudflare",
+    "waf_aws",
+    "captcha",
+    "paywall_or_login",
+    "http_403_access_denied",
+    "rate_limited_429",
+    "auth_or_param_required_422",
+)
+
+
+def choose_blocked_reason(attempts: list[dict]) -> str:
+    """Select the clearest root block cause across candidate download attempts."""
+    if not attempts:
+        return "no_oa_candidates"
+    reasons = [str(a.get("reason") or "") for a in attempts]
+    for preferred in _BLOCK_PRIORITY:
+        if preferred in reasons:
+            return preferred
+    for reason in reasons:
+        if reason and reason not in {"not_found", "not_pdf"}:
+            return reason
+    return reasons[0] or "no_oa_candidates"
+
+
 def _process_target(
     session: requests.Session,
     idx: int,
@@ -549,17 +673,25 @@ def _process_target(
         status = "already_exists"
         metadata = resolve_oa_metadata(session, doi, email)
     else:
-        candidates, metadata = discover_oa_candidates(session, doi, url, email)
+        candidates, metadata, source_diag = discover_oa_candidates_detailed(session, doi, url, email)
+        attempts: list[dict] = []
         for candidate in candidates:
-            if try_download_pdf(session, candidate["url"], out_path):
+            ok, diag = attempt_download_pdf(session, candidate["url"], out_path)
+            diag["source"] = candidate.get("source", "")
+            attempts.append(diag)
+            if ok:
                 downloaded_from = candidate["url"]
                 break
         if not downloaded_from:
+            blocked_reason = choose_blocked_reason(attempts)
             return {
                 "label": label,
                 "doi": doi,
                 "status": "oa_not_found_or_paywalled",
+                "blocked_reason": blocked_reason,
                 "candidates_checked": len(candidates),
+                "source_diagnostics": source_diag,
+                "attempts": attempts,
                 "license": metadata["license"],
                 "oa_status": metadata["oa_status"],
                 "provenance_tag": "[ABSTRACT-ONLY]",
