@@ -78,6 +78,14 @@ def test_validate_citations_normalizes_typography_and_catches_doi_title_mismatch
         "“XGBoost–SMOTE” for Credit—Risk",
         '"XGBoost-SMOTE" for Credit-Risk',
     )
+    assert validate_citations.titles_match(
+        "R.A.G. Systems for Indonesian Law",
+        "RAG Systems for Indonesian Law",
+    )
+    assert not validate_citations.titles_match(
+        "Attention Is All You Need",
+        "Attention Is All Not What You Need Today For Images",
+    )
     assert not validate_citations.titles_match(
         "Completely Unrelated Biology Study",
         "XGBoost Credit Risk Prediction",

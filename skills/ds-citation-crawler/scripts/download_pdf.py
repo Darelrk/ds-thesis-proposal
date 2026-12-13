@@ -9,6 +9,7 @@ paywalls or anti-bot controls. Extracted text is saved as Markdown (`.md`).
 from __future__ import annotations
 
 import argparse
+import difflib
 import html
 import json
 import os
@@ -16,7 +17,9 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
+import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Iterable, Optional
@@ -76,11 +79,72 @@ def extract_arxiv_id(text: str) -> Optional[str]:
     return m.group(1) if m else None
 
 
+_S2_LOCK = threading.Lock()
+_S2_LAST_REQUEST = 0.0
+
+
+def _s2_headers() -> dict[str, str]:
+    """Return optional Semantic Scholar API key header if S2_API_KEY is set."""
+    key = (os.environ.get("S2_API_KEY") or "").strip()
+    return {"x-api-key": key} if key else {}
+
+
+def _s2_min_interval() -> float:
+    """Rate interval (0.1s with S2_API_KEY, 1.0s unauthenticated per S2 docs)."""
+    return 0.1 if (os.environ.get("S2_API_KEY") or "").strip() else 1.0
+
+
+def _pace_s2() -> None:
+    """Serialize Semantic Scholar calls across threads to prevent burst 429s."""
+    global _S2_LAST_REQUEST
+    interval = _s2_min_interval()
+    with _S2_LOCK:
+        now = time.monotonic()
+        wait = interval - (now - _S2_LAST_REQUEST)
+        if wait > 0:
+            time.sleep(wait)
+        _S2_LAST_REQUEST = time.monotonic()
+
+
+def _normalize_title_match(title: str) -> str:
+    return " ".join(re.findall(r"[a-z0-9]+", (title or "").lower()))
+
+
+def find_arxiv_preprint_by_title(session: requests.Session, title: Optional[str]) -> Optional[str]:
+    """Search arXiv Atom API by exact normalized title as a legal OA preprint fallback."""
+    norm_query = _normalize_title_match(title or "")
+    if len(norm_query.split()) < 4:
+        return None
+    try:
+        resp = get_with_retry(
+            session,
+            "https://export.arxiv.org/api/query",
+            params={"search_query": f'ti:"{title.strip()}"', "max_results": "3"},
+        )
+        if resp.status_code != 200:
+            return None
+        root = ET.fromstring(resp.text)
+    except Exception:
+        return None
+    ns = {"a": "http://www.w3.org/2005/Atom"}
+    for entry in root.findall("a:entry", ns):
+        entry_title = _normalize_title_match(entry.findtext("a:title", default="", namespaces=ns))
+        if not entry_title:
+            continue
+        if entry_title == norm_query or difflib.SequenceMatcher(None, norm_query, entry_title).ratio() >= 0.92:
+            raw_id = entry.findtext("a:id", default="", namespaces=ns)
+            arxiv_id = extract_arxiv_id(raw_id)
+            if arxiv_id:
+                return f"https://arxiv.org/pdf/{arxiv_id}.pdf"
+    return None
+
+
 def get_with_retry(
     session: requests.Session,
     url: str,
     params: Optional[dict] = None,
     allow_redirects: bool = True,
+    headers: Optional[dict] = None,
 ) -> requests.Response:
     """GET a URL, retrying transient failures only.
 
@@ -93,8 +157,15 @@ def get_with_retry(
     for attempt in range(RETRY_ATTEMPTS):
         if attempt:
             time.sleep(RETRY_BACKOFF[min(attempt - 1, len(RETRY_BACKOFF) - 1)])
+        if "api.semanticscholar.org" in url:
+            _pace_s2()
+            s2_hdrs = _s2_headers()
+            headers = {**(headers or {}), **s2_hdrs} if s2_hdrs else headers
         try:
-            resp = session.get(url, params=params, timeout=TIMEOUT, allow_redirects=allow_redirects)
+            req_kwargs = {"params": params, "timeout": TIMEOUT, "allow_redirects": allow_redirects}
+            if headers:
+                req_kwargs["headers"] = headers
+            resp = session.get(url, **req_kwargs)
         except (requests.Timeout, requests.ConnectionError) as exc:
             last_exc = exc
             continue
@@ -245,6 +316,9 @@ def merge_candidates(
 
     if semantic_scholar:
         add((semantic_scholar.get("openAccessPdf") or {}).get("url"), "", "semantic_scholar")
+        arxiv_ext = ((semantic_scholar.get("externalIds") or {}).get("ArXiv") or "").strip()
+        if arxiv_ext:
+            add(f"https://arxiv.org/pdf/{arxiv_ext}.pdf", "", "semantic_scholar_arxiv")
 
     if crossref:
         for link in (crossref.get("message") or {}).get("link") or []:
@@ -342,6 +416,13 @@ def discover_oa_candidates_detailed(
         arxiv_id = extract_arxiv_id(source)
         if arxiv_id:
             extra.append(f"https://arxiv.org/pdf/{arxiv_id}.pdf")
+
+    if not candidates and (openalex or crossref):
+        raw_titles = ((crossref or {}).get("message") or {}).get("title") or []
+        fallback_title = (openalex or {}).get("title") or (raw_titles[0] if raw_titles else None)
+        arxiv_fallback = find_arxiv_preprint_by_title(session, fallback_title)
+        if arxiv_fallback:
+            extra.append(arxiv_fallback)
 
     # Probe every OA location the aggregators report, including landing pages
     # whose PDF link is not exposed in the API payload.

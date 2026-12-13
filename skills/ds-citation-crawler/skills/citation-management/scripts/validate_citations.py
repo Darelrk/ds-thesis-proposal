@@ -4,15 +4,17 @@ Citation Validation Tool
 Validate BibTeX files for accuracy, completeness, and format compliance.
 """
 
-import sys
-import re
-import requests
 import argparse
+import difflib
 import json
+import re
+import sys
 import time
-from typing import Dict, List, Tuple, Optional
 from collections import defaultdict
+from typing import Dict, List, Optional, Tuple
 from urllib.parse import quote
+
+import requests
 
 sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parent))
 
@@ -56,27 +58,33 @@ _TYPO_TRANS = str.maketrans({
 })
 
 
-def normalize_title_text(title: Optional[str]) -> str:
+def _fold_dotted_acronyms(text: str) -> str:
+    return re.sub(r'\b(?:[A-Za-z]\.){2,}', lambda m: m.group(0).replace('.', ''), text)
+
+
+def normalize_title_text(title: Optional[str], fold_acronyms: bool = False) -> str:
     """Normalize braces, typeset dashes, and smart quotes for title matching."""
     if not isinstance(title, str):
         return ''
-    cleaned = title.translate(_TYPO_TRANS).replace('{', '').replace('}', '').lower()
-    return ' '.join(re.findall(r'[a-z0-9]+', cleaned))
+    cleaned = title.translate(_TYPO_TRANS).replace('{', '').replace('}', '')
+    if fold_acronyms:
+        cleaned = _fold_dotted_acronyms(cleaned)
+    return ' '.join(re.findall(r'[a-z0-9]+', cleaned.lower()))
 
 
 def titles_match(bib_title: Optional[str], resolved_title: Optional[str]) -> bool:
-    """Compare BibTeX title vs resolved DOI title, tolerating punctuation/dashes."""
-    a = normalize_title_text(bib_title)
-    b = normalize_title_text(resolved_title)
-    if not a or not b:
+    """Compare BibTeX title vs resolved DOI title using ARS 0.70 SequenceMatcher."""
+    a_base = normalize_title_text(bib_title)
+    b_base = normalize_title_text(resolved_title)
+    if not a_base or not b_base:
         return True  # Cannot reject if either side lacks a title
-    if a == b or a in b or b in a:
-        return True
-    ta, tb = set(a.split()), set(b.split())
-    overlap = len(ta & tb)
-    min_len = min(len(ta), len(tb))
-    jaccard = overlap / len(ta | tb) if (ta | tb) else 0.0
-    return (min_len > 0 and overlap / min_len >= 0.7) or jaccard >= 0.55
+    a_acr = normalize_title_text(bib_title, fold_acronyms=True)
+    b_acr = normalize_title_text(resolved_title, fold_acronyms=True)
+    score = max(
+        difflib.SequenceMatcher(None, a_base, b_base).ratio(),
+        difflib.SequenceMatcher(None, a_acr, b_acr).ratio(),
+    )
+    return score >= 0.70
 
 
 class CitationValidator:

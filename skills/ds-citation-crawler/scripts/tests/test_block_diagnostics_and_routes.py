@@ -160,3 +160,48 @@ def test_check_crawl_routes_offline_and_probe_classifier():
     assert "environment" in report
     assert "known_blocked_routes" in report
     assert any("sinta.kemdiktisaintek.go.id" in r["route"] for r in report["known_blocked_routes"])
+
+
+def test_merge_candidates_uses_s2_arxiv_external_id():
+    import download_pdf
+
+    s2 = {"openAccessPdf": None, "externalIds": {"ArXiv": "2401.12345"}}
+    merged = download_pdf.merge_candidates(None, None, s2, None)
+    assert any(c["url"] == "https://arxiv.org/pdf/2401.12345.pdf" and c["source"] == "semantic_scholar_arxiv" for c in merged)
+
+
+def test_s2_headers_and_pacing_prevent_parallel_burst(monkeypatch):
+    import download_pdf
+
+    monkeypatch.setenv("S2_API_KEY", "test-key-123")
+    assert download_pdf._s2_headers() == {"x-api-key": "test-key-123"}
+    assert download_pdf._s2_min_interval() == 0.1
+
+    monkeypatch.delenv("S2_API_KEY", raising=False)
+    assert download_pdf._s2_headers() == {}
+    assert download_pdf._s2_min_interval() == 1.0
+
+
+def test_arxiv_preprint_fallback_requires_strict_title_match(monkeypatch):
+    import download_pdf
+
+    atom_xml = """<?xml version="1.0" encoding="UTF-8"?>
+    <feed xmlns="http://www.w3.org/2005/Atom">
+      <entry>
+        <id>http://arxiv.org/abs/2402.09999v1</id>
+        <title>XGBoost and SMOTE for Credit Scoring</title>
+        <link title="pdf" href="http://arxiv.org/pdf/2402.09999v1" rel="related" type="application/pdf"/>
+      </entry>
+    </feed>"""
+
+    class FakeResp:
+        status_code = 200
+        text = atom_xml
+        content = atom_xml.encode("utf-8")
+
+    monkeypatch.setattr(download_pdf, "get_with_retry", lambda *a, **k: FakeResp())
+    hit = download_pdf.find_arxiv_preprint_by_title(object(), "XGBoost and SMOTE for Credit Scoring")
+    assert hit == "https://arxiv.org/pdf/2402.09999v1.pdf"
+
+    miss = download_pdf.find_arxiv_preprint_by_title(object(), "Completely Different Quantum Optics Paper")
+    assert miss is None
